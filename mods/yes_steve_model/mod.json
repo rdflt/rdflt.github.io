@@ -1,0 +1,24 @@
+{
+  "id": "yes_steve_model",
+  "name": "Yes Steve Model［是，史蒂夫模型］",
+  "version": "1.0.1",
+  "author": "LingYin,Xiaomo",
+  "description": "Yes Steve Model［是，史蒂夫模型］把你的模型变得更好",
+  "scripts": [
+    "lib/vendor/fzstd.js",
+    "lib/ysmdecrypt.js",
+    "lib/ysmbinary.js",
+    "lib/ysmraw.js",
+    "lib/molang.js",
+    "lib/geometry.js",
+    "lib/animation.js",
+    "lib/controller.js",
+    "lib/import.js",
+    "lib/screens.js",
+    "main.js"
+  ],
+  "enabled": true,
+  "permissions": [
+    "files"
+  ]
+}

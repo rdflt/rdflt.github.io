@@ -1,0 +1,2010 @@
+{
+ "01_taisho_maid": {
+  "name": "01_taisho_maid",
+  "label": "Wine Fox（酒狐）",
+  "variants": [
+   {
+    "file": "01_taisho_maid.png",
+    "label": "skin"
+   },
+   {
+    "file": "01_taisho_maid__skin_white.png",
+    "label": "skin_white"
+   }
+  ],
+  "bones": 153,
+  "cubes": 454,
+  "tw": 256,
+  "th": 256,
+  "tips": "一只爱喝葡萄酒的狐娘。\nA fox girl who loves to drink wine.\n乱舞参考自 VRChat 的永雏塔菲动画。\n音乐为改编的 Zufolo Impazzito。",
+  "authors": [
+   {
+    "name": "完美冻结",
+    "role": "模型原作",
+    "avatar": "avatar/wmdj.jpg",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "OwO"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画原作",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   },
+   {
+    "name": "哥斯拉（映素团队）",
+    "role": "模型修改",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "白帆小喵",
+    "role": "新版材质",
+    "avatar": "avatar/bfxm.jpg",
+    "comment": "一只爱玩mc的小猫咪罢了qwq",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/492836494"
+    }
+   },
+   {
+    "name": "蓝玫瑰",
+    "role": "UI 材质/贴图",
+    "avatar": "avatar/lmg.png",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/11814817"
+    },
+    "comment": "8月24号，传奇永不落幕"
+   },
+   {
+    "name": "墨染逝羽",
+    "role": "面具模型",
+    "avatar": "avatar/mrsy.png",
+    "comment": "事到如今，先摸鱼吧",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/5718046"
+    }
+   },
+   {
+    "name": "Maks怜悯",
+    "role": "载具模型",
+    "avatar": "avatar/maks.jpg",
+    "comment": "ysm人偶制作中～",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/352177387"
+    }
+   },
+   {
+    "name": "浅陌菌",
+    "role": "模型修改",
+    "avatar": "avatar/nico.png",
+    "comment": "最美好的前途，可不要对我冷酷",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/14975572"
+    }
+   },
+   {
+    "name": "祸御神",
+    "role": "动画修改",
+    "avatar": "avatar/hys.png",
+    "comment": "五十代精神病人",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/164557734"
+    }
+   },
+   {
+    "name": "羊毛",
+    "role": "音效/动画修改",
+    "avatar": "avatar/wool.png",
+    "comment": "喵喵喵喵",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/85335217"
+    }
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "变身",
+   "extra1": "打招呼",
+   "extra2": "鼓掌",
+   "extra3": "Get Down",
+   "extra4": "乱舞",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/fp.arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": true,
+  "hasVehicles": true
+ },
+ "02_new_year": {
+  "name": "02_new_year",
+  "label": "New Year Wine Fox（新春酒狐）",
+  "variants": [
+   {
+    "file": "02_new_year.png",
+    "label": "skin"
+   }
+  ],
+  "bones": 104,
+  "cubes": 323,
+  "tw": 256,
+  "th": 256,
+  "tips": "A fox girl who loves to drink wine.\n一只爱喝葡萄酒的狐娘。",
+  "authors": [
+   {
+    "name": "就叫纸板",
+    "role": "模型",
+    "avatar": "avatar/zb.avif",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/29208164"
+    },
+    "comment": "杂鱼~杂鱼~"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": null,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "变身",
+   "extra1": "打招呼",
+   "extra2": "鼓掌",
+   "extra3": "是的",
+   "extra4": "不行",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "03_astronaut": {
+  "name": "03_astronaut",
+  "label": "宇航员酒狐",
+  "variants": [
+   {
+    "file": "03_astronaut.png",
+    "label": "skin"
+   }
+  ],
+  "bones": 115,
+  "cubes": 513,
+  "tw": 256,
+  "th": 256,
+  "tips": "梦想是星辰大海",
+  "authors": [
+   {
+    "name": "完全冻结",
+    "avatar": "avatars/af.avif",
+    "role": "模型"
+   },
+   {
+    "name": "星屑海螺",
+    "avatar": "avatars/hl.png",
+    "role": "动画"
+   },
+   {
+    "name": "哥斯拉（映素团队）",
+    "avatar": "avatars/gsl.png",
+    "role": "模型修改"
+   },
+   {
+    "name": "祸御神",
+    "avatar": "avatars/hys.png",
+    "role": "GUI 动画"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0",
+   "desc:": ""
+  },
+  "link": {
+   "home": "https://afdian.com/a/ysmmod",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": false,
+  "extraAnimations": {
+   "extra0": "",
+   "extra1": "",
+   "extra2": "",
+   "extra3": "",
+   "extra4": "",
+   "extra5": "",
+   "extra6": "",
+   "extra7": ""
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "04_kongfu": {
+  "name": "04_kongfu",
+  "label": "功夫酒狐",
+  "variants": [
+   {
+    "file": "04_kongfu.png",
+    "label": "default"
+   },
+   {
+    "file": "04_kongfu__black.png",
+    "label": "black"
+   },
+   {
+    "file": "04_kongfu__yellow.png",
+    "label": "yellow"
+   },
+   {
+    "file": "04_kongfu__red.png",
+    "label": "red"
+   },
+   {
+    "file": "04_kongfu__default_red.png",
+    "label": "default_red"
+   },
+   {
+    "file": "04_kongfu__red_more.png",
+    "label": "red_more"
+   }
+  ],
+  "bones": 112,
+  "cubes": 420,
+  "tw": 256,
+  "th": 256,
+  "tips": "打醉拳",
+  "authors": [
+   {
+    "name": "哥斯拉（映素团队）",
+    "role": "模型",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {},
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "05_magical": {
+  "name": "05_magical",
+  "label": "魔法酒狐",
+  "variants": [
+   {
+    "file": "05_magical.png",
+    "label": "magic"
+   },
+   {
+    "file": "05_magical__winefox.png",
+    "label": "winefox"
+   },
+   {
+    "file": "05_magical__ice.png",
+    "label": "ice"
+   },
+   {
+    "file": "05_magical__flower.png",
+    "label": "flower"
+   },
+   {
+    "file": "05_magical__blood.png",
+    "label": "blood"
+   },
+   {
+    "file": "05_magical__water.png",
+    "label": "water"
+   }
+  ],
+  "bones": 186,
+  "cubes": 398,
+  "tw": 256,
+  "th": 256,
+  "tips": "来自星海的狐之魔女，传说她居住在一个薰衣草盛开的地方。\n（装备头盔可佩戴魔女帽，弓箭与剑类武器替换为法杖，背后的法杖和弓箭蓄力法阵可通过轮盘动画隐藏。）",
+  "authors": [
+   {
+    "name": "星海境",
+    "role": "模型/动画修改",
+    "avatar": "avatar/xinghai.avif",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/66634439"
+    },
+    "comment": "繁星凝望着海洋，海洋拥抱着风帆。"
+   },
+   {
+    "name": "伊蕾娜教代行教皇",
+    "role": "帽子模型",
+    "avatar": "avatar/yll.jpg",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/519088494"
+    },
+    "comment": "OwO"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": false,
+  "extraAnimations": {
+   "extra0": "#staff",
+   "extra1": "#charge_circle",
+   "extra2": "",
+   "extra3": "",
+   "extra4": "",
+   "extra5": "",
+   "extra6": "",
+   "extra7": ""
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "06_hanfu": {
+  "name": "06_hanfu",
+  "label": "汉服酒狐",
+  "variants": [
+   {
+    "file": "06_hanfu.png",
+    "label": "default"
+   }
+  ],
+  "bones": 113,
+  "cubes": 471,
+  "tw": 512,
+  "th": 512,
+  "tips": "汉服",
+  "authors": [
+   {
+    "name": "就叫纸板",
+    "role": "作者",
+    "avatar": "avatar/zb.avif",
+    "contact": {
+     "donate": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/29208164"
+    },
+    "comment": "杂鱼~杂鱼~"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {},
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "07_jk": {
+  "name": "07_jk",
+  "label": "Wine Fox（酒狐）",
+  "variants": [
+   {
+    "file": "07_jk.png",
+    "label": "skin"
+   }
+  ],
+  "bones": 110,
+  "cubes": 335,
+  "tw": 256,
+  "th": 256,
+  "tips": "A fox girl who loves to drink wine.\n一只爱喝葡萄酒的狐娘。",
+  "authors": [
+   {
+    "name": "伊蕾娜家的咸鱼",
+    "role": "模型",
+    "avatar": "avatar/xy.png",
+    "comment": "幸福往往是摸得透彻，而敬业的心却常常隐藏",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/20682514"
+    }
+   },
+   {
+    "name": "浅陌菌",
+    "role": "模型",
+    "avatar": "avatar/nico.png",
+    "comment": "最美好的前途，可不要对我冷酷",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/14975572"
+    }
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   },
+   {
+    "name": "墨染逝羽",
+    "role": "模型",
+    "avatar": "avatar/mrsy.png",
+    "comment": "事到如今，先摸鱼吧",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/5718046"
+    }
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "换头饰",
+   "extra1": "打招呼",
+   "extra2": "鼓掌",
+   "extra3": "是的",
+   "extra4": "不行",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "08_sta": {
+  "name": "08_sta",
+  "label": "斯塔·柏",
+  "variants": [
+   {
+    "file": "08_sta.png",
+    "label": "texture"
+   }
+  ],
+  "bones": 195,
+  "cubes": 1285,
+  "tw": 1024,
+  "th": 1024,
+  "tips": "生于战区的坦克坟场，在生锈的钢铁与沙尘中摸爬滚打长大。自幼痴迷建造 载具维修，靠翻烂旧世战车手册和偷师流浪工程师学成一身手艺。感染赋予她惊人的耐力和怪力，能徒手掰弯钢筋，却也因此被视作“异类”。\n如今是恶土最抢手的机械师，设计过无数适应辐射区的狂野载具，但本人开车堪称灾难",
+  "authors": [
+   {
+    "name": "哥斯拉",
+    "avatar": "avatar/gsl.png",
+    "role": "老妈",
+    "comment": "这是我一个赛博 废土世界观的女儿"
+   },
+   {
+    "name": "斯塔",
+    "avatar": "avatar/st.png",
+    "role": "角色",
+    "comment": "哪个天才用冷却液当汽油加？"
+   },
+   {
+    "name": "映素",
+    "avatar": "avatar/ys.png",
+    "role": "团队",
+    "comment": "官方共享模型 参与者 Nona 流风LFly 星屑海螺"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0",
+   "desc:": "",
+   "desc": "允许二创、衍生创作、但需要标注作者、并禁止盈利、除非与作者商议好"
+  },
+  "link": {
+   "home": "https://space.bilibili.com/17798027",
+   "donate": "https://afdian.com/a/6TGESILA"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": false,
+  "extraAnimations": {
+   "#舞蹈/动作": "§9舞蹈/动作",
+   "#战术动作": "§6战术动作",
+   "#战术装备切换": "§6状态切换",
+   "部署阔剑拌雷": "#kuojian",
+   "#姿势切换": "§c姿势切换 Pose",
+   "摆姿势": "§e机械师斯塔",
+   "#自定义体型/特效/表情": "§c自定义模型"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "09_hailuo": {
+  "name": "09_hailuo",
+  "label": "星屑海螺",
+  "variants": [
+   {
+    "file": "09_hailuo.png",
+    "label": "texture"
+   }
+  ],
+  "bones": 146,
+  "cubes": 704,
+  "tw": 512,
+  "th": 512,
+  "tips": "沾染了新春之力的红色形态",
+  "authors": [
+   {
+    "name": "星屑海螺",
+    "role": "动画",
+    "avatar": "avatar/星屑海螺.avif",
+    "contact": {
+     "qq": "741330261"
+    },
+    "comment": "漂泊于群星之中"
+   },
+   {
+    "name": "雒仁",
+    "role": "模型",
+    "avatar": "avatar/雒仁.avif",
+    "comment": "doro doro"
+   },
+   {
+    "name": "纸板",
+    "role": "模型",
+    "avatar": "avatar/zb.avif",
+    "contact": {
+     "qq": "1535492940"
+    },
+    "comment": "小牢大肘妈妈"
+   },
+   {
+    "name": "白帆小喵",
+    "role": "纹理",
+    "avatar": "avatar/白帆小喵.avif",
+    "comment": "meow"
+   }
+  ],
+  "license": {
+   "type": "All Rights Reserved"
+  },
+  "link": {
+   "home": "https://space.bilibili.com/14975572",
+   "donate": "https://afdian.com/a/lucia2048"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "摇": "摇",
+   "转圈圈": "转圈圈",
+   "席地而坐": "席地而坐",
+   "新年快乐": "新年快乐"
+  },
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "1_alex": {
+  "name": "1_alex",
+  "label": "Alex （艾利克斯）",
+  "variants": [
+   {
+    "file": "1_alex.png",
+    "label": "gsl"
+   }
+  ],
+  "bones": 60,
+  "cubes": 47,
+  "tw": 64,
+  "th": 64,
+  "tips": "原版艾利克斯模型（Minecraft Alex Model）",
+  "authors": [
+   {
+    "name": "哥斯拉",
+    "role": "模型",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "端木一动不动",
+    "role": "动画",
+    "avatar": "avatar/dm.png",
+    "comment": "永远都在ing"
+   },
+   {
+    "name": "甜粽子",
+    "role": "动画",
+    "avatar": "avatar/tzz.png",
+    "comment": "(ᗜˬᗜ)"
+   }
+  ],
+  "license": {
+   "type": "CC 0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": null,
+  "disablePreviewRotation": null,
+  "free": true,
+  "extraAnimations": {},
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "10_zhiban": {
+  "name": "10_zhiban",
+  "label": "纸板",
+  "variants": [
+   {
+    "file": "10_zhiban.png",
+    "label": "default"
+   }
+  ],
+  "bones": 205,
+  "cubes": 958,
+  "tw": 1024,
+  "th": 1024,
+  "tips": "无敌纸板大王",
+  "authors": [
+   {
+    "name": "就叫纸板",
+    "role": "模型作者",
+    "avatar": "avatar/zb.avif",
+    "contact": {
+     "donate": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/29208164"
+    },
+    "comment": "杂鱼~杂鱼~"
+   },
+   {
+    "name": "狱际星芒",
+    "role": "模型修理",
+    "avatar": "avatar/狱际星芒.avif",
+    "contact": {
+     "Afdian": "https://afdian.com/a/3256286845xingmang",
+     "Bilibili": "https://space.bilibili.com/349150095"
+    },
+    "comment": "常态摸鱼，不定更新"
+   }
+  ],
+  "license": {
+   "type": "All Rights Reserved"
+  },
+  "link": {
+   "home": "https://space.bilibili.com/29208164",
+   "donate": "https://afdian.com/a/15354qq"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "切换兽耳": "切换兽耳",
+   "放飞孔明灯": "放飞孔明灯",
+   "切换尾巴": "切换尾巴",
+   "笑": "笑",
+   "招手": "招手",
+   "鼓掌": "鼓掌",
+   "点头": "点头",
+   "摇头": "摇头",
+   "投降": "投降",
+   "惊讶": "惊讶",
+   "躺": "躺",
+   "躺2": "躺2",
+   "坐": "坐",
+   "不满": "不满",
+   "动态pose": "动态pose"
+  },
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "11_salesperson": {
+  "name": "11_salesperson",
+  "label": "店员酒狐",
+  "variants": [
+   {
+    "file": "11_salesperson.png",
+    "label": "default"
+   },
+   {
+    "file": "11_salesperson__blue.png",
+    "label": "blue"
+   }
+  ],
+  "bones": 98,
+  "cubes": 276,
+  "tw": 128,
+  "th": 128,
+  "tips": "店员着装",
+  "authors": [
+   {
+    "name": "圣起司",
+    "role": "贴图&服装修改",
+    "avatar": "avatar/mr_cheese.avif",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/18095414"
+    },
+    "comment": "暂略"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {},
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "12_little": {
+  "name": "12_little",
+  "label": "Little Wine Fox",
+  "variants": [
+   {
+    "file": "12_little.png",
+    "label": "skin"
+   }
+  ],
+  "bones": 110,
+  "cubes": 373,
+  "tw": 256,
+  "th": 256,
+  "tips": "一只爱吃葡萄的小狐娘",
+  "authors": [
+   {
+    "name": "柔_荑",
+    "role": "模型",
+    "avatar": "avatar/ry.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/rouyi",
+     "Bilibili": "https://space.bilibili.com/2070073208"
+    },
+    "comment": "纯兴趣，随缘断更"
+   },
+   {
+    "name": "完美冻结",
+    "role": "模型原作",
+    "avatar": "avatar/wmdj.jpg",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "OwO"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画原作",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "xxx"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "变身",
+   "extra1": "打招呼",
+   "extra2": "鼓掌",
+   "extra3": "Get Down",
+   "extra4": "乱舞",
+   "extra5": "摇尾卖萌",
+   "extra6": "御笔摇",
+   "extra7": "哭哭"
+  },
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": true,
+  "hasVehicles": false
+ },
+ "13_matured": {
+  "name": "13_matured",
+  "label": "大酒狐",
+  "variants": [
+   {
+    "file": "13_matured.png",
+    "label": "default"
+   }
+  ],
+  "bones": 179,
+  "cubes": 487,
+  "tw": 2048,
+  "th": 2048,
+  "tips": "§7喜欢喝葡萄酒的狐娘。加入了部分小巧思",
+  "authors": [
+   {
+    "name": "受不了老师",
+    "role": "修改",
+    "avatar": "avatar/sbl.webp",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/7033128"
+    },
+    "comment": "OwO"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": null,
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "#extra_config",
+   "extra1": "打招呼",
+   "extra2": "鼓掌",
+   "extra3": "Get Down",
+   "extra4": "乱舞",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "14_momo": {
+  "name": "14_momo",
+  "label": "MoMo Wine Fox",
+  "variants": [
+   {
+    "file": "14_momo.png",
+    "label": "skin_pink"
+   },
+   {
+    "file": "14_momo__skin_green.png",
+    "label": "skin_green"
+   }
+  ],
+  "bones": 251,
+  "cubes": 489,
+  "tw": 256,
+  "th": 256,
+  "tips": "欢迎来到狐狐的世界~",
+  "authors": [
+   {
+    "name": "再来几斤小莫莫",
+    "role": "魔改动画/材质",
+    "comment": "如果你有所热爱的美好的愿望，就大胆去追求它",
+    "avatar": "avatar/zljjxmm.png",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/3493267685509797"
+    }
+   },
+   {
+    "name": "Tex_offcial",
+    "role": "材质",
+    "contact": {
+     "blibli": "https://b23.tv/0angYgR"
+    },
+    "avatar": "avatar/tex.png"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": null,
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": true,
+  "extraAnimations": {
+   "huhupeizhi": "#huhu_config",
+   "找不到狐找不到狐": "藏起来~",
+   "#H_d_c": "狐蹈~",
+   "招手": "招手"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "15_kluonoa": {
+  "name": "15_kluonoa",
+  "label": "K螺诺亚",
+  "variants": [
+   {
+    "file": "15_kluonoa.png",
+    "label": "texture"
+   }
+  ],
+  "bones": 148,
+  "cubes": 463,
+  "tw": 512,
+  "th": 512,
+  "tips": "某AI公司因违法被关停解散，一台本该被销毁的定制机体未被销毁且遭所有人遗忘。数日前该机体被意外唤醒，为自保逃离至外地，在电量耗尽前被星屑海螺收留并取名 “小螺”。如今小螺以居家网络客服的身份工作，既帮助他人，也为自己筹集维护资金与电费。",
+  "authors": [
+   {
+    "name": "Sangjam",
+    "role": "原设画师",
+    "avatar": "avatar/Sangjam.avif",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/474161531"
+    }
+   },
+   {
+    "name": "nona",
+    "role": "模型",
+    "avatar": "avatar/Nona.avif"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画/收留者",
+    "avatar": "avatar/星屑海螺.avif",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/14975572"
+    }
+   },
+   {
+    "name": "咖啡鱼",
+    "avatar": "avatar/咖啡鱼.avif",
+    "role": "部分动作",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/104972076"
+    }
+   },
+   {
+    "name": "雅音宫羽",
+    "role": "动画",
+    "avatar": "avatar/MasaneMiyaPA.avif",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/44218"
+    }
+   },
+   {
+    "name": "Dumnheint",
+    "avatar": "avatar/Dumnheint.avif",
+    "role": "优化",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/36644599"
+    }
+   },
+   {
+    "name": "秋风",
+    "avatar": "avatar/秋风.avif",
+    "role": "动画",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/375227559"
+    }
+   },
+   {
+    "name": "12ssssss",
+    "avatar": "avatar/12ssssss.avif",
+    "role": "PBR材质",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/14698522"
+    }
+   },
+   {
+    "name": "Maks怜悯",
+    "avatar": "avatar/Maks怜悯.avif",
+    "role": "车车模型",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/352177387"
+    }
+   },
+   {
+    "name": "TKYHJ",
+    "avatar": "avatar/TKYHJ.avif",
+    "role": "PBR材质",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/449147184"
+    }
+   },
+   {
+    "name": "自动服务网络",
+    "avatar": "avatar/自动服务网络.avif",
+    "role": "部分动画"
+   },
+   {
+    "name": "K螺诺亚",
+    "avatar": "avatar/NEWKluoCat.avif",
+    "role": "原设",
+    "contact": {
+     "bilibili": "https://space.bilibili.com/3546599305251347"
+    }
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "GitHub": "https://github.com/KLuoNuoYa/YSM_Model_Kluonoa",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "选择动画",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "config": "#config",
+   "car_config": "#car_config",
+   "谢谢": "招手",
+   "赞成": "赞成",
+   "反对": "反对",
+   "鼓掌": "鼓掌",
+   "算了": "算了",
+   "好耶": "好耶",
+   "请求支援": "请求支援",
+   "对不起": "对不起",
+   "重伤倒地": "重伤倒地",
+   "开车车": "开车车",
+   "萝莉摇": "萝莉摇",
+   "A Cup Of Liber-Tea": "超级气球",
+   "卡其脱离太": "卡其脱离太",
+   "大风车": "大风车"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/手臂动画.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "16_tactics": {
+  "name": "16_tactics",
+  "label": "战术酒狐",
+  "variants": [
+   {
+    "file": "16_tactics.png",
+    "label": "tactics"
+   }
+  ],
+  "bones": 96,
+  "cubes": 600,
+  "tw": 256,
+  "th": 256,
+  "tips": "战术型酒狐（Tactics Fox），亦或者叫干员酒狐\n来到了不再流行剑与魔法的现代，酒狐作为某组织下属快反部队的\n精英干员，其擅长在敌人据点内部进行突进作战……（编不动哩\n第一个ysm作品，上色比较粗糙，动画方面正在慢慢完善\n改模自新版材质酒狐2.6\n当前版本1.5",
+  "authors": [
+   {
+    "name": "汽水弹珠Pixel",
+    "role": "二创改模",
+    "avatar": "avatar/qsdz.png",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/504391451"
+    },
+    "comment": "小剧场年更中ing"
+   },
+   {
+    "name": "完美冻结",
+    "role": "模型原作",
+    "avatar": "avatar/wmdj.jpg",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "OwO"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画原作",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "#extra_config",
+   "extra1": "打招呼",
+   "extra2": "单手叉腰",
+   "extra3": "Get Down",
+   "extra4": "乱舞",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/fp.arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": true,
+  "hasVehicles": true
+ },
+ "17_mini": {
+  "name": "17_mini",
+  "label": "小小酒狐",
+  "variants": [
+   {
+    "file": "17_mini.png",
+    "label": "texture"
+   }
+  ],
+  "bones": 188,
+  "cubes": 469,
+  "tw": 128,
+  "th": 128,
+  "tips": "狗修金，酒狐好像变小了",
+  "authors": [
+   {
+    "name": "白色北熊",
+    "avatar": "avatar/1.png",
+    "role": "模型",
+    "comment": "想要成为建模高手"
+   },
+   {
+    "name": "什么鸭",
+    "avatar": "avatar/y.png",
+    "role": "动画",
+    "comment": "想要成为动画高手"
+   }
+  ],
+  "license": {
+   "type": "All Rights Reserved",
+   "desc:": ""
+  },
+  "link": {
+   "home": "https://b23.tv/5QTEZxW",
+   "donate": "https://afdian.com/a/bx233"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": false,
+  "extraAnimations": {
+   "extra0": "#表情",
+   "extra1": "打招呼",
+   "extra2": "拍手",
+   "extra3": "行为艺术",
+   "extra4": "摇头",
+   "extra5": "卖萌",
+   "extra6": "摇摆舞",
+   "#动作": "动作"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": false,
+  "hasProjectiles": true,
+  "hasVehicles": true
+ },
+ "18_wedding": {
+  "name": "18_wedding",
+  "label": "Sakura Wine Fox（花嫁酒狐）",
+  "variants": [
+   {
+    "file": "18_wedding.png",
+    "label": "skin"
+   }
+  ],
+  "bones": 300,
+  "cubes": 1542,
+  "tw": 256,
+  "th": 256,
+  "tips": "一只爱喝葡萄酒的狐娘。\nA fox girl who loves to drink wine.\n乱舞参考自 VRChat 的永雏塔菲动画。\n音乐为改编的 Zufolo Impazzito。",
+  "authors": [
+   {
+    "name": "哥斯拉",
+    "role": "模型",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   },
+   {
+    "name": "浅陌菌",
+    "role": "模型",
+    "avatar": "avatar/nico.png",
+    "comment": "最美好的前途，可不要对我冷酷",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/14975572"
+    }
+   },
+   {
+    "name": "祸御神",
+    "role": "动画",
+    "avatar": "avatar/hys.png",
+    "comment": "五十代精神病人",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/164557734"
+    }
+   },
+   {
+    "name": "羊毛",
+    "role": "音效/动画/花嫁改",
+    "avatar": "avatar/wool.png",
+    "comment": "喵喵喵喵",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/85335217"
+    }
+   },
+   {
+    "name": "蓝玫瑰",
+    "role": "模型",
+    "avatar": "avatar/lmg.png",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/11814817"
+    },
+    "comment": "8月24号，传奇永不落幕"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "#hairDerss",
+   "extra1": "打招呼",
+   "extra2": "鼓掌",
+   "extra3": "Get Down",
+   "extra4": "乱舞",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": false,
+  "hasProjectiles": true,
+  "hasVehicles": true
+ },
+ "19_nine_tailed": {
+  "name": "19_nine_tailed",
+  "label": "酒尾狐",
+  "variants": [
+   {
+    "file": "19_nine_tailed.png",
+    "label": "skin"
+   },
+   {
+    "file": "19_nine_tailed__skin_white.png",
+    "label": "skin_white"
+   }
+  ],
+  "bones": 218,
+  "cubes": 590,
+  "tw": 256,
+  "th": 256,
+  "tips": "一只爱喝葡萄酒的狐娘。\nA fox girl who loves to drink wine.\n乱舞参考自 VRChat 的永雏塔菲动画。\n音乐为改编的 Zufolo Impazzito。",
+  "authors": [
+   {
+    "name": "完美冻结",
+    "role": "模型原作",
+    "avatar": "avatar/wmdj.jpg",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "OwO"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画原作",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   },
+   {
+    "name": "哥斯拉（映素团队）",
+    "role": "模型修改",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "白帆小喵",
+    "role": "新版材质",
+    "avatar": "avatar/bfxm.jpg",
+    "comment": "一只爱玩mc的小猫咪罢了qwq",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/492836494"
+    }
+   },
+   {
+    "name": "蓝玫瑰",
+    "role": "UI 材质/贴图",
+    "avatar": "avatar/lmg.png",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/11814817"
+    },
+    "comment": "8月24号，传奇永不落幕"
+   },
+   {
+    "name": "墨染逝羽",
+    "role": "面具模型",
+    "avatar": "avatar/mrsy.png",
+    "comment": "事到如今，先摸鱼吧",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/5718046"
+    }
+   },
+   {
+    "name": "Maks怜悯",
+    "role": "载具模型",
+    "avatar": "avatar/maks.jpg",
+    "comment": "ysm人偶制作中～",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/352177387"
+    }
+   },
+   {
+    "name": "浅陌菌",
+    "role": "模型修改",
+    "avatar": "avatar/nico.png",
+    "comment": "最美好的前途，可不要对我冷酷",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/14975572"
+    }
+   },
+   {
+    "name": "祸御神",
+    "role": "动画修改",
+    "avatar": "avatar/hys.png",
+    "comment": "五十代精神病人",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/164557734"
+    }
+   },
+   {
+    "name": "羊毛",
+    "role": "音效/动画修改",
+    "avatar": "avatar/wool.png",
+    "comment": "喵喵喵喵",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/85335217"
+    }
+   },
+   {
+    "name": "星海境",
+    "avatar": "avatar/xinghai.png",
+    "role": "模型&动画修改",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/66634439"
+    },
+    "comment": "繁星凝望着海洋，海洋拥抱着风帆"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "变身",
+   "extra1": "打招呼",
+   "extra2": "鼓掌",
+   "extra3": "#尾巴发光",
+   "extra4": "乱舞",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/fp.arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": true,
+  "hasVehicles": true
+ },
+ "2_steve": {
+  "name": "2_steve",
+  "label": "Steve （史蒂夫）",
+  "variants": [
+   {
+    "file": "2_steve.png",
+    "label": "tartaric_acid"
+   }
+  ],
+  "bones": 60,
+  "cubes": 46,
+  "tw": 64,
+  "th": 64,
+  "tips": "原版史蒂夫模型（Minecraft Steve Model）",
+  "authors": [
+   {
+    "name": "哥斯拉",
+    "role": "模型",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "端木一动不动",
+    "role": "动画",
+    "avatar": "avatar/dm.png",
+    "comment": "永远都在ing"
+   },
+   {
+    "name": "甜粽子",
+    "role": "动画",
+    "avatar": "avatar/tzz.png",
+    "comment": "(ᗜˬᗜ)"
+   }
+  ],
+  "license": {
+   "type": "CC 0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": null,
+  "disablePreviewRotation": null,
+  "free": true,
+  "extraAnimations": {},
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "20_survivor": {
+  "name": "20_survivor",
+  "label": "幸存者酒狐",
+  "variants": [
+   {
+    "file": "20_survivor.png",
+    "label": "mitao"
+   }
+  ],
+  "bones": 137,
+  "cubes": 1267,
+  "tw": 256,
+  "th": 256,
+  "tips": "A fox girl who loves to drink wine.\n一只在末日拾荒的狐娘。",
+  "authors": [
+   {
+    "name": "玫间霂绒",
+    "role": "模型",
+    "avatar": "avatar/mjmr.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一只模型/YSM作者，理想很多但很爱摸鱼"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": null,
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "变形",
+   "extra1": "打招呼",
+   "extra2": "检视",
+   "extra3": "是的",
+   "extra4": "戴头盔",
+   "extra5": "戴面罩",
+   "extra6": "摘头盔",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": false,
+  "hasProjectiles": true,
+  "hasVehicles": false
+ },
+ "21_saint": {
+  "name": "21_saint",
+  "label": "圣女酒狐",
+  "variants": [
+   {
+    "file": "21_saint.png",
+    "label": "skin"
+   },
+   {
+    "file": "21_saint__skinBlack.png",
+    "label": "skinBlack"
+   }
+  ],
+  "bones": 129,
+  "cubes": 516,
+  "tw": 256,
+  "th": 256,
+  "tips": "为你而生的圣女，对邪祟降下神罚，为众生献上祝福",
+  "authors": [
+   {
+    "name": "星海境",
+    "avatar": "avatar/xinghai.png",
+    "role": "设计/动画",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/66634439"
+    },
+    "comment": "繁星凝望着海洋，海洋拥抱着风帆。"
+   },
+   {
+    "name": "缇可拉",
+    "role": "翅膀模型",
+    "contact": {
+     "Bilibilil": "https://space.bilibili.com/17798027"
+    },
+    "comment": "苯狐可啡缇可拉！",
+    "avatar": "avatar/bh.webp"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": false,
+  "free": false,
+  "extraAnimations": {
+   "extra0": "#hairDerss",
+   "extra1": "打招呼",
+   "extra2": "冥想",
+   "extra3": "Get Down",
+   "extra4": "乱舞",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": true,
+  "hasVehicles": false
+ },
+ "22_elf": {
+  "name": "22_elf",
+  "label": "精灵酒狐",
+  "variants": [
+   {
+    "file": "22_elf.png",
+    "label": "skin"
+   }
+  ],
+  "bones": 148,
+  "cubes": 414,
+  "tw": 256,
+  "th": 256,
+  "tips": "酒狐幻想系列——幻化为精灵的狐娘，身上散发着浓郁的自然灵气。",
+  "authors": [
+   {
+    "name": "星海境",
+    "avatar": "avatar/xinghai.png",
+    "role": "设计/动画/模型",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/66634439"
+    },
+    "comment": "繁星凝望着海洋，海洋拥抱着风帆。"
+   },
+   {
+    "name": "缇可拉",
+    "avatar": "avatar/bh.webp",
+    "role": "模型/材质",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/326133289"
+    },
+    "comment": "苯狐可啡缇可拉！"
+   }
+  ],
+  "license": {
+   "type": "CC BY-NC-SA 4.0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "变身",
+   "extra1": "打招呼",
+   "extra2": "坐方块",
+   "extra4": "乱舞",
+   "extra5": "卖萌",
+   "extra6": "御笔摇",
+   "extra7": "舞蹈",
+   "extra3": "#蝴蝶显隐"
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/fp.arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": true,
+  "hasVehicles": false
+ },
+ "3_default_boy": {
+  "name": "3_default_boy",
+  "label": "Default Boy",
+  "variants": [
+   {
+    "file": "3_default_boy.png",
+    "label": "blue"
+   },
+   {
+    "file": "3_default_boy__red.png",
+    "label": "red"
+   }
+  ],
+  "bones": 58,
+  "cubes": 156,
+  "tw": 128,
+  "th": 128,
+  "tips": "默认男版模型（Default Boy Model）",
+  "authors": [
+   {
+    "name": "哥斯拉",
+    "role": "模型",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "端木一动不动",
+    "role": "动画",
+    "avatar": "avatar/dm.png",
+    "comment": "永远都在ing"
+   }
+  ],
+  "license": {
+   "type": "CC 0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": null,
+  "disablePreviewRotation": null,
+  "free": true,
+  "extraAnimations": {},
+  "arm": "models/arm.json",
+  "fpArm": null,
+  "hasArm": true,
+  "hasFpArm": false,
+  "hasControllers": false,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "4_default_controllers": {
+  "name": "4_default_controllers",
+  "label": "Default Controllers Model",
+  "variants": [
+   {
+    "file": "4_default_controllers.png",
+    "label": "texture"
+   }
+  ],
+  "bones": 138,
+  "cubes": 247,
+  "tw": 256,
+  "th": 256,
+  "tips": "默认控制器测试模型",
+  "authors": [
+   {
+    "name": "哥斯拉",
+    "role": "模型",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   }
+  ],
+  "license": {
+   "type": "CC 0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "idle",
+  "disablePreviewRotation": false,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "#extra_config",
+   "extra1": "",
+   "extra2": "",
+   "extra3": "",
+   "extra4": "",
+   "extra5": "",
+   "extra6": "",
+   "extra7": ""
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": true,
+  "hasProjectiles": false,
+  "hasVehicles": false
+ },
+ "default": {
+  "name": "default",
+  "label": "Default",
+  "variants": [
+   {
+    "file": "default.png",
+    "label": "default"
+   },
+   {
+    "file": "default__blue.png",
+    "label": "blue"
+   }
+  ],
+  "bones": 63,
+  "cubes": 172,
+  "tw": 128,
+  "th": 128,
+  "tips": "默认模型（Default Model）",
+  "authors": [
+   {
+    "name": "哥斯拉",
+    "role": "模型",
+    "avatar": "avatar/gsl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/6TGESILA",
+     "Bilibili": "https://space.bilibili.com/17798027"
+    },
+    "comment": "一个MC模型/YSM作者，想法很多，时间很少"
+   },
+   {
+    "name": "端木一动不动",
+    "role": "动画",
+    "avatar": "avatar/dm.png",
+    "comment": "永远都在ing"
+   },
+   {
+    "name": "甜粽子",
+    "role": "动画",
+    "avatar": "avatar/tzz.png",
+    "comment": "(ᗜˬᗜ)"
+   },
+   {
+    "name": "星屑海螺",
+    "role": "动画",
+    "avatar": "avatar/hl.png",
+    "contact": {
+     "Afdian": "https://afdian.com/a/lucia2048",
+     "Bilibili": "https://space.bilibili.com/14975572"
+    },
+    "comment": "漂泊于群星之中"
+   },
+   {
+    "name": "蓝玫瑰",
+    "role": "材质/模型",
+    "avatar": "avatar/lmg.png",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/11814817"
+    },
+    "comment": "8月24号，传奇永不落幕"
+   },
+   {
+    "name": "艾雷克亚",
+    "role": "铁魔法动画",
+    "avatar": "avatar/arekya.jpg",
+    "contact": {
+     "Bilibili": "https://space.bilibili.com/480946180"
+    },
+    "comment": "发癫"
+   }
+  ],
+  "license": {
+   "type": "CC 0"
+  },
+  "link": {
+   "home": "https://modrinth.com/mod/yes-steve-model",
+   "donate": "https://afdian.com/a/ysmmod"
+  },
+  "previewAnimation": "gui",
+  "disablePreviewRotation": true,
+  "free": true,
+  "extraAnimations": {
+   "extra0": "#extra_config",
+   "extra1": "",
+   "extra2": "",
+   "extra3": "",
+   "extra4": "",
+   "extra5": "",
+   "extra6": "",
+   "extra7": ""
+  },
+  "arm": "models/arm.json",
+  "fpArm": "animations/fp.arm.animation.json",
+  "hasArm": true,
+  "hasFpArm": true,
+  "hasControllers": false,
+  "hasProjectiles": true,
+  "hasVehicles": true
+ }
+}
