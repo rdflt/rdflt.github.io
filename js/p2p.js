@@ -15,6 +15,12 @@
 const P2P_MAX = 4;
 const p2pUrl = () => RoomService.base().replace(/^http/, 'ws') + '/p2p';
 const p2pBlocks = { applying: 0 };
+const presenceNow = () => { try { setTimeout(() => { try { if (window.OpusPresence && OpusPresence.send) OpusPresence.send(true); } catch (e) { } }, 350); } catch (e) { } };
+// 2.3.0：PvP 规则（世界 gamerule pvp，默认开）；本地房间与常驻生存服都可双方互相造成伤害
+const p2pPvpOn = (g) => !g || typeof g.rule !== 'function' ? true : g.rule('pvp') !== false;
+// 防矿透/不穿墙名牌的适用范围：常驻生存服、P2P 本地房间（含房主与客人）；普通单机不启用
+window.OpusAntiXrayActive = (g) => !!(g && (g.p2pHost || g.p2pGuest || g.headlessHost || (g.worldMeta && g.worldMeta.survival)));
+const p2pSurvivalMode = (g) => !!g && g.mode === 'survival';
 // the record of a chunk <-> bytes (the save format: RLE blocks and metas, waterlogged cells)
 function p2pPackChunk(rec) {
   const b = new Uint8Array(rec.b.buffer, rec.b.byteOffset, rec.b.byteLength), m = new Uint8Array(rec.m.buffer, rec.m.byteOffset, rec.m.byteLength);
@@ -76,10 +82,41 @@ function p2pFrames(id, payload, max) {
 }
 
 // ---- the matchmaking socket and one peer connection ----
+// 2.3.0：清理 ICE 配置——TURN/TURNS 必须有 username + credential，否则 Chrome 构造
+// RTCPeerConnection 会直接抛 InvalidAccessError（遥测 11-13 的 TURN 报错）。
+// 同时兼容服务端旧字段 password，把它规整为标准的 credential。
+function p2pSafeIce(ice) {
+  const list = ice && Array.isArray(ice.iceServers) ? ice.iceServers : [];
+  const out = [];
+  for (const s of list) {
+    if (!s) continue;
+    const urls = (Array.isArray(s.urls) ? s.urls : [s.urls]).filter(Boolean).map(String);
+    const cred = s.credential != null ? s.credential : (s.password != null ? s.password : '');
+    const keep = [];
+    for (const u of urls) {
+      if (/^turns?:/i.test(u) && (!s.username || !cred)) continue;
+      keep.push(u);
+    }
+    if (!keep.length) continue;
+    const o = { urls: keep.length === 1 ? keep[0] : keep };
+    if (s.username && cred) { o.username = s.username; o.credential = cred; }
+    out.push(o);
+  }
+  const hasTurn = out.some(s => (Array.isArray(s.urls) ? s.urls : [s.urls]).some(u => /^turns?:/i.test(u)));
+  return { iceServers: out, relayOnly: !!(ice && ice.relayOnly) && hasTurn };
+}
 class P2PLink {
   constructor(ice, onMsg, onState) { this.ice = ice; this.onMsg = onMsg; this.onState = onState; this.pending = []; }
   make(sendSignal) {
-    const pc = this.pc = new RTCPeerConnection({ iceServers: this.ice.iceServers || [], iceTransportPolicy: this.ice.relayOnly ? 'relay' : 'all' });
+    const cfg = p2pSafeIce(this.ice);
+    let pc;
+    try {
+      pc = new RTCPeerConnection({ iceServers: cfg.iceServers, iceTransportPolicy: cfg.relayOnly ? 'relay' : 'all' });
+    } catch (e) {
+      console.warn('p2p: ICE 配置不可用，改用直连候选', e);
+      pc = new RTCPeerConnection({ iceServers: [], iceTransportPolicy: 'all' });
+    }
+    this.pc = pc;
     pc.onicecandidate = (e) => { if (e.candidate) sendSignal({ cand: e.candidate.toJSON() }); };
     pc.onconnectionstatechange = () => this.onState(pc.connectionState);
     return pc;
@@ -131,8 +168,14 @@ class GuestAvatar extends NetPlayer {
   eye() { return this.sneaking ? 1.27 : 1.62; }
   hurt(a, src) {
     if (this.creative || this.spectator || this.deadGuest) return false;
-    const s = src || {}, from = s.attacker || s.entity || s.source;
-    this.peer.link.send({ t: 'hurt', dmg: a, kind: s.type || 'mob', from: from && from.pos ? from.pos.map((v) => +v.toFixed(2)) : null, name: from && (from.name || from.type) });
+    const s = src || {}, g = this.game, from = s.attacker || s.entity || s.source;
+    // 2.3.0：玩家打玩家要过 PvP 规则；创造/旁观的攻击者或目标不参与 PvP（本地房间/常驻生存服双向伤害都走这里）
+    if (s.type === 'player') {
+      if (!p2pPvpOn(g)) return false;
+      if (!p2pSurvivalMode(g) || !g.player || g.player.creative || g.player.spectator || g.player.deathTime > 0) return false;
+    }
+    const hn = from && from.name ? from.name : (from && from === (g && g.player) ? ((typeof Account !== 'undefined' && Account.loggedIn && Account.name) || 'Host') : '');
+    this.peer.link.send({ t: 'hurt', dmg: a, kind: s.type || 'mob', from: from && from.pos ? from.pos.map((v) => +v.toFixed(2)) : null, name: hn, knock: s.knock });
     this.hurtTime = 10;
     return true;
   }
@@ -146,14 +189,31 @@ class GuestAvatar extends NetPlayer {
 
 // ================================== the host ==================================
 class LocalHost {
-  constructor(g, code) { this.g = g; this.code = code; this.peers = new Map(); this.nextEnt = 1; this.blocks = []; this.beSent = new Map(); this.state = 'connecting'; this.chunkLists = new Map(); }
+  constructor(g, code) {
+    this.g = g; this.code = code; this.peers = new Map(); this.nextEnt = 1; this.blocks = []; this.beSent = new Map(); this.state = 'connecting'; this.chunkLists = new Map(); this.pub = true; this.mode = 'survival'; this.title = '';
+    // 本地房间（含常驻生存服）：启用地底未暴露矿石不绘制，并重绘已有区块
+    try { if (g.world) { g.world.antiXray = true; for (const ch of g.world.chunks.values()) ch.dirty = ALL_SECTIONS; } } catch (e) { }
+  }
   open() {
     return new Promise((res, rej) => {
       const ws = this.ws = new WebSocket(p2pUrl());
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'host', code: this.code, token: Account.token || undefined, name: (Account.loggedIn && Account.name) || this.g.settings.netName || 'Host' }));
+      ws.onopen = () => {
+        // 2.3.0：开房时把公开到大厅 / 房间标题 / 模式真正发给服务器（之前漏发，导致「公开到大厅：关」无效、
+        // 房间标题永远是「房主名 的世界」、常驻生存服房间也显示错名字）
+        const o = { t: 'host', code: this.code, token: Account.token || undefined, name: (Account.loggedIn && Account.name) || this.g.settings.netName || 'Host', public: this.pub !== false, mode: this.mode || 'survival' };
+        if (this.title) o.title = String(this.title).slice(0, 40);
+        ws.send(JSON.stringify(o));
+      };
       ws.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
-        if (m.t === 'hosted') { this.ice = m.ice; this.sponsor = m.sponsorText ? { text: m.sponsorText, seconds: m.sponsorSeconds } : null; this.state = 'open'; res(); }
+        if (m.t === 'hosted') {
+          this.ice = m.ice; this.sponsor = m.sponsorText ? { text: m.sponsorText, seconds: m.sponsorSeconds } : null;
+          if (typeof m.public === 'boolean') this.public = m.public; else this.public = this.pub !== false;
+          if (m.title) this.title = String(m.title);
+          if (m.mode) this.mode = String(m.mode);
+          if (m.max) this.max = m.max;
+          this.state = 'open'; res();
+        }
         else if (m.t === 'error') { this.state = 'closed'; rej(new Error(m.reason)); }
         else if (m.t === 'peer') this.addPeer(m.id, m.name);
         else if (m.t === 'signal') { const p = this.peers.get(m.from); if (p) p.link.signal(m.data, (d) => this.sig(p.id, d)).catch((err) => console.warn('p2p signal', err)); }
@@ -213,7 +273,8 @@ class LocalHost {
     // (flat and structures: what the guest's world generates from the seed - without them a superflat host's guests
     // walked on normal terrain, feedback 11-01 20:36 / 20:38)
     p.link.send({
-      t: 'welcome', name: m.name, seed: m.seed, gen: m.gen, flat: !!m.flat, flatClassic: !!m.flatClassic, structures: m.structures !== false, mode: g.mode === 'spectator' ? 'survival' : g.mode, difficulty: g.difficulty, hardcore: !!g.hardcore,
+      t: 'welcome', name: m.name, seed: m.seed, gen: m.gen, flat: !!m.flat, flatClassic: !!m.flatClassic, structures: m.structures !== false, mode: this.survivalHost ? 'survival' : (g.mode === 'spectator' ? 'survival' : g.mode), difficulty: g.difficulty, hardcore: !!g.hardcore,
+      rules: Object.assign({}, g.gameRules || {}, this.survivalHost ? { pvp: true } : {}),
       time: g.worldTime, weather: g.weather, rain: g.rainTarget, spawn: g.player.spawn || m.spawn, near: [sp[0], sp[1], sp[2]], host: (Account.loggedIn && Account.name) || 'Host',
       saved, sponsor: this.sponsor, players: [...this.peers.values()].filter((q) => q.joined).map((q) => q.name),
     });
@@ -245,7 +306,14 @@ class LocalHost {
         a.netPos = m.pos.slice(0, 3); a.lerpN = 2; if (Number.isFinite(m.yaw)) a.netYaw = a.netHead = m.yaw; a.netPitch = Number.isFinite(m.pitch) ? m.pitch : 0; a.sneaking = !!m.sneak;
         if (m.swing) a.swingT = 6; a.heldId = p2pItem(m.held); a.hand = p2pStack(m.held, m.heldx); a.offhand = p2pStack(m.off, m.offx);
         a.armorItems = (Array.isArray(m.armor) ? m.armor : []).map((id, i) => p2pStack(id, Array.isArray(m.armx) ? m.armx[i] : null));
-        a.creative = m.mode === 'creative'; a.spectator = m.mode === 'spectator'; a.deadGuest = !!m.dead; a.flying = !!m.flying; a.netSwim = !!m.swim;
+        if (this.survivalHost) {
+          // 常驻生存服：不管客人本地怎么改（或改过的客户端上报什么），房主端一律按生存处理；异常模式记录并拒绝其方块修改
+          p.modeBad = m.mode !== 'survival';
+          a.creative = false; a.spectator = false;
+        } else {
+          a.creative = m.mode === 'creative'; a.spectator = m.mode === 'spectator';
+        }
+        a.deadGuest = !!m.dead; a.flying = !!m.flying; a.netSwim = !!m.swim;
         if (m.look) a.look = p2pLook(m.look);
         break;
       }
@@ -259,7 +327,10 @@ class LocalHost {
         else DB.getChunk(w.savedStore, m.cx, m.cz).then((r) => reply(r || (ch ? encodeChunk(ch) : null)), () => reply(null));
         break;
       }
-      case 'b': for (const [x, y, z, id, meta, wl] of m.list || []) { if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) || !BLOCKS[id]) continue; p2pBlocks.from = p; g.world.setBlock(x, y, z, id, meta | 0, 3); if (wl !== undefined) g.world.setWaterlogged(x, y, z, !!wl); p2pBlocks.from = null; } break;
+      case 'b':
+        // 常驻生存服：旁观/创造/异常模式的客人不能改房主的世界方块
+        if (this.survivalHost && (p.modeBad || !p.avatar || p.avatar.creative || p.avatar.spectator)) break;
+        for (const [x, y, z, id, meta, wl] of m.list || []) { if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) || !BLOCKS[id]) continue; p2pBlocks.from = p; g.world.setBlock(x, y, z, id, meta | 0, 3); if (wl !== undefined) g.world.setWaterlogged(x, y, z, !!wl); p2pBlocks.from = null; } break;
       case 'be': if (beKey(m.k) && m.data && typeof m.data === 'object') { const be = g.blockEntities.get(m.k); if (be) Object.assign(be, m.data); else g.blockEntities.set(m.k, m.data); this.beSent.set(m.k, beJson(g.blockEntities.get(m.k))); this.toAll({ t: 'be', k: m.k, data: m.data }, p); } break;
       case 'drop': if (m.stack && ITEMS[m.stack.id] && Array.isArray(m.pos)) { const e = g.dropItem(m.pos[0], m.pos[1], m.pos[2], fixSavedStack({ ...m.stack }), m.vel); if (e) e.pickup = 40; } break;
       case 'pickup': {
@@ -273,8 +344,28 @@ class LocalHost {
         break;
       }
       case 'hit': {
+        const dmg = m.dmg; if (!(typeof dmg === 'number' && isFinite(dmg) && dmg > 0 && dmg < 100)) break;
+        const a = p.avatar;
+        if (!a || a.dead || a.deadGuest || a.creative || a.spectator || p.modeBad) break;
+        const from = [...a.pos];
+        // 2.3.0：客人打房主（快照里房主是 id -1）：按 PvP 规则扣房主血、带击退
+        if (m.id === -1) {
+          const hp = g.player;
+          if (!hp || hp.dead || hp.deathTime > 0 || hp.creative || hp.spectator) break;
+          if (!p2pPvpOn(g) || !p2pSurvivalMode(g)) break;
+          hp.hurt(dmg, { type: 'player', attacker: a, player: true, knockFrom: from, knock: 0.4, kb: m.kb });
+          break;
+        }
         const e = g.entities.find((q) => q.p2pId === m.id && !q.dead);
-        if (e && e.hurt && typeof m.dmg === 'number' && m.dmg > 0 && m.dmg < 100) e.hurt(m.dmg, { type: 'player', attacker: p.avatar, player: true, kb: m.kb });
+        if (!e || !e.hurt) break;
+        // 客人打客人：同样先过 PvP 规则，再让被攻击的客人镜像结算并通知对方客户端
+        if (e instanceof GuestAvatar) {
+          if (e.creative || e.spectator || e.deadGuest) break;
+          if (!p2pPvpOn(g) || !p2pSurvivalMode(g)) break;
+          e.hurt(dmg, { type: 'player', attacker: a, player: true, knockFrom: from, knock: 0.4, kb: m.kb });
+        } else {
+          e.hurt(dmg, { type: 'player', attacker: a, player: true, kb: m.kb, knockFrom: from, knock: 0.3 });
+        }
         break;
       }
       case 'chat': { const t = String(m.text || '').slice(0, 256); if (!t) break; g.ui.message(`<${p.name}> ${t}`); this.toAll({ t: 'chat', name: p.name, text: t }, p); break; }
@@ -349,6 +440,7 @@ class LocalHost {
     this.peers.clear();
     try { this.ws && this.ws.close(); } catch (e) { }
     if (this.g.p2pHost === this) this.g.p2pHost = null;
+    presenceNow();
   }
 }
 
@@ -359,7 +451,7 @@ class LocalGuest {
     return new Promise((res, rej) => {
       this.res = res; this.rej = rej;
       const ws = this.ws = new WebSocket(p2pUrl());
-      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, token: Account.token || undefined, name: this.name }));
+      ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, token: Account.token || undefined, name: this.name, d: (window.OpusPresence && OpusPresence.id) || undefined }));
       ws.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
         if (m.t === 'joined') {
@@ -383,13 +475,14 @@ class LocalGuest {
     try { this.link && this.link.close(); } catch (e) { } try { this.ws && this.ws.close(); } catch (e) { }
     const g = this.g;
     if (was === 'connecting') { this.rej && this.rej(new Error(why)); return; }
-    if (g.p2pGuest === this) { g.p2pGuest = null; g.worldMeta = null; g.startTitle(); g.ui.open(new ConfirmScreen(g, '离开了本地房间', why, '返回标题画面', () => g.ui.open(new TitleScreen(g)))); }
+    if (g.p2pGuest === this) { g.p2pGuest = null; g.worldMeta = null; g.startTitle(); g.ui.open(new ConfirmScreen(g, '离开了本地房间', why, '返回标题画面', () => g.ui.open(new TitleScreen(g)))); presenceNow(); }
   }
   leave() {
     if (this.state === 'left') return;
     this.sendState(true);
     this.state = 'left';
     setTimeout(() => { try { this.link && this.link.close(); } catch (e) { } try { this.ws && this.ws.close(); } catch (e) { } }, 300);
+    presenceNow();
   }
   send(o) { return this.link && this.link.send(o); }
   // the host's world, as a world of this game: its store id makes the chunk reads go to the host
@@ -398,7 +491,7 @@ class LocalGuest {
     this.meta = {
       id, name: m.name + '（本地房间）', seed: String(m.seed), gen: m.gen || 2, mode: m.mode, flat: !!m.flat, ...(m.flatClassic ? { flatClassic: true } : {}), structures: m.structures !== false, difficulty: m.difficulty, hardcore: m.hardcore, cheats: false,
       time: m.time, weather: m.weather, rainTarget: m.rain, spawn: m.spawn, tutorial: -1, dims: { overworld: { blockEntities: Object.fromEntries(this.wbes || []), mobs: [] } },
-      player: m.saved || null, created: Date.now(), lastPlayed: Date.now(),
+      player: m.saved || null, created: Date.now(), lastPlayed: Date.now(), gameRules: Object.assign({}, m.rules || {}),
     };
     this.keys = new Set(this.wkeys || []);
     for (const [k, be] of this.wbes || []) this.beSnap.set(k, beJson(be));
@@ -408,6 +501,7 @@ class LocalGuest {
     if (!m.saved && m.near) { const p = g.player; p.pos = [m.near[0] + 1, m.near[1] + 0.5, m.near[2] + 1]; p.prev = [...p.pos]; p.spawn = m.spawn; }
     if (m.sponsor && m.sponsor.text) g.pendingPin = { text: String(m.sponsor.text).slice(0, 80), ms: clamp(+m.sponsor.seconds || 30, 0, 300) * 1000 };
     g.ui.message(`已进入 ${m.host} 的本地房间` + (m.players && m.players.length ? `（还有 ${m.players.join('、')}）` : ''), '#55FF55');
+    presenceNow();
     this.res && this.res();
   }
   onMsg(m) {
@@ -454,8 +548,11 @@ class LocalGuest {
       case 'env': g.worldTime = m.time; g.weather = m.weather; g.rainTarget = m.rain; g.difficulty = m.difficulty; break;
       case 'hurt': {
         const p = g.player; if (!p || p.deathTime > 0) break;
+        if (!(typeof m.dmg === 'number' && isFinite(m.dmg) && m.dmg > 0 && m.dmg < 1000)) break;
+        if (m.kind === 'player' && (!p2pPvpOn(g) || !p2pSurvivalMode(g) || p.creative || p.spectator)) break;
         const from = m.from ? { pos: m.from, type: 'mob', name: m.name } : null;
-        try { p.hurt(m.dmg, { type: m.kind === 'player' ? 'player' : m.kind || 'mob', attacker: from, entity: from }); } catch (e) { p.hurt(m.dmg, { type: 'generic' }); }
+        const src = { type: m.kind === 'player' ? 'player' : m.kind || 'mob', attacker: from, entity: from, knockFrom: Array.isArray(m.from) ? m.from.slice(0, 3) : null, knock: typeof m.knock === 'number' ? m.knock : 0.4 };
+        try { p.hurt(m.dmg, src); } catch (e) { p.hurt(m.dmg, { type: 'generic' }); }
         break;
       }
       // what didn't fit goes back to the host's world (inv.add returns the count left: the old check, left.count, was
@@ -499,7 +596,17 @@ class LocalGuest {
         if (type !== 'item' && type !== 'xp') e.tick = netEntityTick;
         e.netPos = [x, y, z]; e.lerpN = 0; e.netYaw = e.yaw = e.bodyYaw = e.prevBodyYaw = yaw;
         // hitting a mirror hits the host's mob
-        if (type !== 'item' && type !== 'xp') e.hurt = (dmg, src) => { if (type === 'player') return false; const p = g.player, k = [e.pos[0] - p.pos[0], e.pos[2] - p.pos[2]]; this.send({ t: 'hit', id, dmg, kb: k }); e.hurtTime = 10; return true; };
+        if (type !== 'item' && type !== 'xp') e.hurt = (dmg, src) => {
+          const p = g.player;
+          if (type === 'player') {
+            // 2.3.0：客人打玩家（房主或其他客人）不再直接 return false，而是发给房主结算伤害
+            if (!p || p.deathTime > 0 || p.creative || p.spectator) return false;
+            if (!p2pPvpOn(g) || !p2pSurvivalMode(g)) return false;
+          }
+          const k = p ? [e.pos[0] - p.pos[0], e.pos[2] - p.pos[2]] : [0, 0];
+          this.send({ t: 'hit', id, dmg, kb: k, from: p ? p.pos.slice(0, 3) : null });
+          e.hurtTime = 10; return true;
+        };
         g.entities.push(e); this.mirrors.set(id, e);
       }
       e.netPos = [x, y, z]; e.lerpN = 3; e.netYaw = yaw;
@@ -687,6 +794,7 @@ class LocalRoomScreen extends FormScreen {
     h.pub = this.pub !== false; h.mode = g.mode === 'creative' || g.mode === 'adventure' || g.mode === 'spectator' ? g.mode : 'survival';
     try {
       await h.open(); g.p2pHost = h;
+      presenceNow();
       try { window.LanRooms && LanRooms.announce(g, h); } catch (e) { }
       g.ui.hideInput(); g.ui.close();
       g.ui.message(h._srvMode
@@ -710,7 +818,7 @@ class LocalRoomScreen extends FormScreen {
 }
 function lanAddress() {
   try {
-    if (!window.GUIMC_ANDROID) return '';
+    if (!window.OPUSMC_ANDROID) return '';
     // 本 APK 的壳注入的是 NativeBridge（getLanIp / getPort），旧壳才是 AndroidBridge.lanInfo()
     const B = window.AndroidBridge || window.NativeBridge;
     if (!B) return '';

@@ -8,10 +8,8 @@
 (() => {
   const Bridge = window.NativeBridge || window.AndroidBridge;
   if (!Bridge) return;
-  window.GUIMC_ANDROID = true;
-  // 新名字只是别名：全站读点仍认 window.GUIMC_ANDROID（壳和旧页面都写这个），改名会静默破坏 Android 检测。
   window.OPUSMC_ANDROID = true;
-  try { document.documentElement.classList.add('guimc-android', 'opusmc-android'); } catch (e) { }
+  try { document.documentElement.classList.add('opusmc-android'); } catch (e) { }
 
   // 让系统返回键表现得像 Esc：有界面先退回上一层，游戏中打开暂停菜单，标题页才退出 App。
   // 本壳的 onBackPressed 是 canGoBack ? goBack() : finish()，不回调 JS，所以这个函数目前没有调用者；

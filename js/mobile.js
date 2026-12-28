@@ -20,7 +20,8 @@ const Stage = {
     const el = this.el = document.createElement('div'); el.id = 'stage';
     el.style.cssText = 'position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden';
     document.body.insertBefore(el, document.body.firstChild);
-    for (const id of ['gl', 'ui', 'textinput']) { const c = document.getElementById(id); if (c) el.appendChild(c); }
+    // (the crosshair canvas goes between the 3D picture and the HUD, inside the stage so it turns with a rotated phone)
+    for (const id of ['gl', 'crosshair', 'ui', 'textinput']) { const c = document.getElementById(id); if (c) el.appendChild(c); }
     // (once a frame however many come: an on-screen keyboard sliding up sends a resize for each step of it, and each
     // was a new size for both canvases and a layout - 11-07, iPhones in the Bilibili app: "一打开输入法就闪白")
     // (the next frame, or 120 ms on if frames don't come - a web view drawing nothing for the moment)
@@ -140,61 +141,41 @@ UI.prototype.toGui = function (ev) { const [x, y] = ev.stage ? [ev.clientX, ev.c
 })();
 
 // ---- the controls ----
-// (no pixel icons any more: touch.js draws its icons as vectors; there are no attack / use buttons either)
-// the D-pad's buttons: [row, column] in its 3 x 3
-const DPAD_RC = { ul: [0, 0], up: [0, 1], ur: [0, 2], left: [1, 0], sneak: [1, 1], right: [1, 2], down: [2, 1] };
-// the fly-down button follows jump unless given a place or a size of its own (an offset saved before the editor marked
-// it as the player's own - touchDescOwn - is the copy of jump's older versions made, stale once jump moved)
-const touchDescFollows = (st) => {
-  const d = (st.touchLayout || {}).descend, k = (st.touchScale || {}).descend;
-  return !(k && k !== 1) && (!d || !st.touchDescOwn);
-};
+// the D-pad's buttons: [row, column] in its 3 x 3 (no diagonals; the centre is sneak)
+const DPAD_RC = { up: [0, 1], left: [1, 0], sneak: [1, 1], right: [1, 2], down: [2, 1] };
 (() => {
   const P = TouchControls.prototype;
-  const stickOn = (g) => g.settings.touchStick !== false;
-  // the NetEase stick: hidden while nobody touches it - the left half of the screen is the movement zone and the
-  // centre is where the thumb lands. 摇杆可见性 (the setting): 隐藏 (the default) / 可见 / 固定
-  const stickVis = (g) => g.settings.touchStickVis || 'hide';
+  const stickOn = (g) => typeof touchModeStick === 'function' ? touchModeStick(g) : g.settings.touchStick !== false;
+  // Joystick visibility: 固定 (Bedrock's default Visible Joystick: pinned at its place) / 可见 (visible at its place,
+  // the thumb's touch becomes its centre) / 隐藏 (floating: shown only while a thumb is on the left half)
+  const stickVis = (g) => g.settings.touchStickVis || 'fixed';
   const stickFixed = (g) => stickVis(g) === 'fixed';
-  // inside Bilibili the container's capsule (分享 / ✕) floats over the top right corner whatever the safe area says: it
-  // covered 聊天 and 暂停 (a new player's screenshot, 11-13), and buttons moved under it in 触控设置 could not be dragged
-  // back - the touches went to the capsule. Its box in interface pixels: CSS 100 x 48 (the capsule ~87 x 32 with its
-  // margins); none outside Bilibili or while the page is turned by CSS (the turned stage is all safe - UI.safe)
+  // inside Bilibili the container's capsule (分享 / ✕) floats over the top right corner whatever the safe area says
   const toyCapsule = (ui) => { if (!Stage.inToy || Stage.rot) return null; const k = ui.dpr / ui.scale; return { w: Math.ceil(100 * k), h: Math.ceil(48 * k) }; };
   const lay = P.layout;
   P.layout = function () {
     const L = lay.call(this), g = this.g, { W, H } = this.metrics(), { B, gp } = L, st = g.settings;
     L.W = W; L.H = H;
     if (stickOn(g)) {
-      // the stick replaces the D-pad: the left part of the screen is the movement zone
-      L.cells = {}; L.dpad = null; L.x0 = L.y0 = -1e4; // (no D-pad cells left to hit)
-      L.stickR = Math.round(B * 1.2);
-      L.stickHome = { x: Math.round(W * 0.21), y: Math.round(H * 0.62) };
-      L.stickZone = { x: 0, y: Math.round(H * 0.14), w: Math.round(W * 0.45), h: H - Math.round(H * 0.14) };
-      // the stick mode's own sneak key: the down triangle at the left, below the middle (same default as touch.js:
-      // 7% x 14% of the screen, roughly square - the old 5.5% x 12% was too small on a phone)
-      L.stickSneak = { x: Math.round(W * 0.18), y: Math.round(H * 0.68), w: Math.round(W * 0.07), h: Math.round(H * 0.14) };
-    }
+      // the stick replaces the D-pad: the joystick is the left-bottom control
+      L.dpad = null; L.cells = {}; L.x0 = L.y0 = -1e4;
+      L.stickR = Math.round(B * 1.6);
+      L.stickHome = { x: Math.round(W * 0.18), y: Math.round(H * 0.66) };
+    } else { L.stickHome = null; L.stickR = 0; L.stickZone = null; }
     // kept clear of the safe area (the Toy capsule top right, a notch, the home bar)
     const sf = this.ui.safe();
-    for (const id of ['pause', 'view', 'report', 'chat', 'emote', 'stickSneak']) if (L[id]) { L[id].x += sf.l; L[id].y += sf.t; }
-    for (const id of ['jump', 'sneak', 'moveMode']) if (L[id]) { L[id].x -= sf.r; L[id].y -= sf.b; }
-    if (L.stickHome) { L.stickHome.x += sf.l; L.stickZone.x += sf.l; }
+    for (const id of ['pause', 'view', 'report', 'chat', 'emote']) { const r = L[id]; if (r) { r.x += sf.l; r.y += sf.t; } }
+    for (const id of ['jump', 'sneak', 'use', 'attack', 'sprint', 'inv']) { const r = L[id]; if (r) { r.x -= sf.r; r.y -= sf.b; } }
+    if (L.stickHome) { L.stickHome.x += sf.l; L.stickHome.y -= sf.b; }
     if (L.hotbar) { L.hotbar.y -= sf.b; L.inv.y -= sf.b; }
     // (the top row starts left of the capsule)
     const cap = toyCapsule(this.ui);
-    if (cap && sf.t < cap.h) { const dx = Math.max(0, cap.w - sf.r - 4); for (const id of ['pause', 'view', 'report']) if (L[id] && L[id].y < cap.h) L[id].x = Math.max(0, L[id].x - dx); }
+    if (cap && sf.t < cap.h) { const dx = Math.max(0, cap.w - sf.r - 4); for (const id of ['pause', 'view', 'report']) { const r = L[id]; if (r && r.y < cap.h) r.x = Math.max(0, r.x - dx); } }
     // the player's own arrangement (the layout editor): offsets per control
     const off = st.touchLayout || {};
-    const dp0 = L.dpad && L.x0 > -1e3 ? { x: L.dpad.x, y: L.dpad.y } : null;
-    if (L.descend) L.descBase = { ...L.descend }; // (where it is before the player's offset: the editor's starting point)
     for (const id in off) { const r = L[id], o = off[id]; if (r && o && r.x !== undefined) { r.x = clamp(r.x + o[0], 0, W - r.w); r.y = clamp(r.y + o[1], 0, H - r.h); } }
-    if (dp0 && (L.dpad.x !== dp0.x || L.dpad.y !== dp0.y)) { // (the D-pad moved: its cells and corner with it)
-      const dx = L.dpad.x - dp0.x, dy = L.dpad.y - dp0.y; L.x0 += dx; L.y0 += dy;
-      for (const k in L.cells) { L.cells[k].x += dx; L.cells[k].y += dy; }
-    }
-    if (off.stick && L.stickHome) { L.stickHome = { x: clamp(L.stickHome.x + off.stick[0], L.stickR, W - L.stickR), y: clamp(L.stickHome.y + off.stick[1], L.stickR, H - L.stickR) }; }
-    // each control's own size (the layout editor: 50%-400%, the user 2026-11-01), grown about its centre
+    if (off.stick && L.stickHome) L.stickHome = { x: clamp(L.stickHome.x + off.stick[0], L.stickR, W - L.stickR), y: clamp(L.stickHome.y + off.stick[1], L.stickR, H - L.stickR) };
+    // each control's own size (the layout editor: 50%-400%), grown about its centre
     const sc = st.touchScale || {};
     for (const id in sc) {
       const k = clamp(+sc[id] || 1, 0.5, 4); if (k === 1) continue;
@@ -204,31 +185,29 @@ const touchDescFollows = (st) => {
       r.w = Math.min(W, Math.round(r.w * k)); r.h = Math.min(H, Math.round(r.h * k));
       r.x = clamp(Math.round(cx - r.w / 2), 0, W - r.w); r.y = clamp(Math.round(cy - r.h / 2), 0, H - r.h);
     }
-    // the D-pad resized: its buttons and where they answer with it (only the frame grew - the buttons stayed as they were)
-    if (L.dpad && L.x0 > -1e3 && (+sc.dpad || 1) !== 1) {
-      const d = L.dpad, b = Math.min(d.w, d.h) / 3, q = Math.max(1, Math.round(gp * b / B));
-      L.x0 = d.x; L.y0 = d.y; L.dB = b;
-      for (const k in L.cells) { const [r, c] = DPAD_RC[k]; L.cells[k] = { x: d.x + c * b + q, y: d.y + r * b + q, w: b - 2 * q, h: b - 2 * q }; }
+    // the D-pad moved or resized: its cells follow it
+    if (L.dpad && L.dpad.x > -1e3) {
+      const d = L.dpad;
+      if ((+sc.dpad || 1) !== 1) L.dB = Math.max(4, Math.min(d.w, d.h) / 3);
+      const b = L.dB || B, q = Math.max(1, Math.round(gp * b / B));
+      L.x0 = d.x; L.y0 = d.y;
+      const cell = (r, c) => ({ x: d.x + c * b + q, y: d.y + r * b + q, w: b - 2 * q, h: b - 2 * q });
+      L.cells = { up: cell(0, 1), left: cell(1, 0), right: cell(1, 2), down: cell(2, 1) };
+      if (g.player && !g.player.flying) L.cells.sneak = cell(1, 1);
     }
-    // the lower key (sneak / fly down) sits under the upper one and goes with it, moved or resized, unless the player
-    // placed or sized it
-    if (L.descend && touchDescFollows(st)) {
-      const j = L.jump, d = L.descend, w = d.w, h = d.h, gapY = Math.max(gp, Math.round(H * 0.21));
-      const others = ['jump', 'moveMode', 'hotbar', 'inv'].map((k) => L[k]).filter(Boolean);
-      const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-      const fits = (r, all) => r.x >= 0 && r.y >= 0 && r.x + w <= W && r.y + h <= H - sf.b && !(all ? others : [j]).some((o) => hit(o, { ...r, w, h }));
-      const spots = [{ x: j.x, y: j.y + j.h + gapY }, { x: j.x - gp - w, y: j.y + j.h - h }, { x: j.x - gp - w, y: j.y }];
-      const at = spots.find((r) => fits(r, true)) || spots.find((r) => fits(r, false));
-      if (at) { d.x = at.x; d.y = at.y; } else { d.x = clamp(j.x, 0, W - w); d.y = clamp(j.y + j.h + gapY, 0, H - h); }
-    }
-    // a joystick moved or resized: where a thumb starts it goes with it (it stayed the bottom left - the stick drawn
-    // somewhere else answered nothing, the player could not walk: players' feedback 2026-11-01)
-    if (L.stickHome && ((off.stick && (off.stick[0] || off.stick[1])) || (sc.stick && sc.stick !== 1))) {
-      const R2 = L.stickR * 2, x0 = Math.max(0, L.stickHome.x - R2), y0 = Math.max(0, L.stickHome.y - R2);
-      L.stickZone = { x: x0, y: y0, w: Math.min(W, L.stickHome.x + R2) - x0, h: Math.min(H, L.stickHome.y + R2) - y0 };
+    // joystick: where a thumb starts (floating = the left area; visible / fixed = around the drawn joystick)
+    if (L.stickHome) {
+      const vis = stickVis(g), moved = !!(off.stick && (off.stick[0] || off.stick[1])) || !!(sc.stick && sc.stick !== 1);
+      if (vis === 'hide' && !moved) L.stickZone = { x: 0, y: Math.round(H * 0.12), w: Math.round(W * 0.42), h: H - Math.round(H * 0.12) };
+      else {
+        const zr = Math.round(L.stickR * (vis === 'hide' ? 1.8 : 1.35));
+        const x0 = clamp(L.stickHome.x - zr, 0, W), y0 = clamp(L.stickHome.y - zr, 0, H);
+        const x1 = clamp(L.stickHome.x + zr, 0, W), y1 = clamp(L.stickHome.y + zr, 0, H);
+        L.stickZone = { x: x0, y: y0, w: Math.max(1, x1 - x0), h: Math.max(1, y1 - y0) };
+      }
     }
     // (a button the player moved or sized under the capsule: down below it, where a finger reaches it again)
-    if (cap) for (const id of ['pause', 'view', 'report', 'chat', 'emote', 'stickSneak', 'jump', 'sneak', 'moveMode', 'inv']) {
+    if (cap) for (const id of ['pause', 'view', 'report', 'chat', 'emote', 'jump', 'sneak', 'use', 'attack', 'sprint', 'inv']) {
       const r = L[id]; if (r && r.x + r.w > W - cap.w && r.y < cap.h) r.y = Math.max(0, Math.min(H - r.h, cap.h + 2));
     }
     return L;
@@ -237,35 +216,29 @@ const touchDescFollows = (st) => {
   const ti = P.topInset;
   P.topInset = function () { const t = ti.call(this), cap = t ? toyCapsule(this.ui) : null; return cap ? Math.max(t, cap.h + 2) : t; };
   // a screen's close button: kept clear of the safe area; inside Bilibili top left, as the container's capsule
-  // (… and ✕) floats over the top right corner whatever the safe area says
   const cr = P.closeRect;
   P.closeRect = function () {
     const r = cr.call(this); if (!r) return r;
     const sf = this.ui.safe();
     if (Stage.inToy) {
       r.x = 4 + sf.l; r.y = 4 + sf.t;
-      if (typeof Minimap !== 'undefined' && Minimap.on(this.g)) { const m = Minimap.rect(this.ui); r.x = m.x + m.w + 4; } // (beside the minimap)
+      if (typeof Minimap !== 'undefined' && Minimap.on(this.g)) { const m = Minimap.rect(this.ui); r.x = m.x + m.w + 4; }
     } else { r.x -= sf.r; r.y += sf.t; }
     return r;
   };
   const sp = P.startPlay;
   P.startPlay = function (s) {
-    const g = this.g, th = g.touchHeld, L = this.layout(), x = s.x, y = s.y;
-    if (stickOn(g)) {
-      // the stick mode's own sneak key (the down triangle at the left)
-      if (L.stickSneak && this.hitL(L.stickSneak, x, y, 1)) { s.kind = 'none'; th.sneak = !th.sneak; return; }
-      for (const id of ['pause', 'view', 'report', 'chat', 'emote', 'moveMode', 'inv']) if (this.hitL(L[id], x, y, 1)) return sp.call(this, s);
-      if (L.hotbar && this.hitL(L.hotbar, x, y, 0)) return sp.call(this, s);
-      if (this.hitL(L.jump, x, y) || this.hitL(L.sneak, x, y)) return sp.call(this, s);
-      const z = L.stickZone;
-      if (x >= z.x && x < z.x + z.w && y >= z.y && y < z.y + z.h && ![...this.t.values()].some((o) => o !== s && o.kind === 'stick')) {
-        // the stick's centre where the thumb lands (kept whole on the screen)
-        s.kind = 'stick';
-        if (stickFixed(g)) { s.bx = L.stickHome.x; s.by = L.stickHome.y; } else { s.bx = clamp(x, L.stickR, L.W - L.stickR); s.by = clamp(y, L.stickR, L.H - L.stickR); }
-        this.stick(s); return;
-      }
+    const r = sp.call(this, s);
+    const g = this.g, th = g.touchHeld, L = this.L;
+    if (s.kind !== 'look' || !L || !L.stickHome) return r;
+    const z = L.stickZone;
+    if (z && s.x >= z.x && s.x < z.x + z.w && s.y >= z.y && s.y < z.y + z.h && ![...this.t.values()].some((o) => o !== s && o.kind === 'stick')) {
+      s.kind = 'stick';
+      if (stickFixed(g)) { s.bx = L.stickHome.x; s.by = L.stickHome.y; }
+      else { s.bx = clamp(s.x, L.stickR, L.W - L.stickR); s.by = clamp(s.y, L.stickR, L.H - L.stickR); }
+      this.stick(s);
     }
-    sp.call(this, s);
+    return r;
   };
   P.stick = function (s) {
     const g = this.g, th = g.touchHeld, L = this.L, R = L.stickR;
@@ -278,7 +251,7 @@ const touchDescFollows = (st) => {
     const fwd = th.joy && -th.joy.y > 0.35;
     if (fwd && !th.forward) { th.forward = true; pressAction(g, 'forward'); }
     if (!fwd && th.forward) { th.forward = false; releaseAction(g, 'forward'); }
-    th.joySprint = false; // (sprinting is the movement-mode key's job)
+    th.joySprint = false;
   };
   const mp = P.movePlay;
   P.movePlay = function (s, dx, dy) {
@@ -291,44 +264,25 @@ const touchDescFollows = (st) => {
     if (s.kind === 'stick') { th.joy = null; th.joySprint = false; if (th.forward) { th.forward = false; releaseAction(g, 'forward'); } return; }
     ep.call(this, s, cancel);
   };
-  // the stick while a thumb is on it (or always, if the player chose 可见 / 固定): a rounded square, see-through light
-  // grey, 1px dark outline, and a smaller lighter square knob. Made once a size, then copied.
-  const discs = new Map();
-  const pixDisc = (R, kind) => {
-    const key = kind + R; if (discs.has(key)) return discs.get(key);
-    const cv = document.createElement('canvas'); cv.width = cv.height = 2 * R;
-    const x = cv.getContext('2d'), base = kind === 'base';
-    const rad = Math.max(1, Math.min(3, Math.round(R * 0.12)));
-    x.beginPath();
-    x.moveTo(rad + 0.5, 0.5); x.arcTo(2 * R - 0.5, 0.5, 2 * R - 0.5, 2 * R - 0.5, rad); x.arcTo(2 * R - 0.5, 2 * R - 0.5, 0.5, 2 * R - 0.5, rad);
-    x.arcTo(0.5, 2 * R - 0.5, 0.5, 0.5, rad); x.arcTo(0.5, 0.5, 2 * R - 0.5, 0.5, rad); x.closePath();
-    x.fillStyle = base ? 'rgba(200,200,200,0.28)' : 'rgba(225,225,225,0.6)';
-    x.fill();
-    x.strokeStyle = 'rgba(60,60,60,0.8)'; x.lineWidth = 1; x.stroke();
-    discs.set(key, cv); return cv;
-  };
-// drawing: the stick (only while a thumb is on it, unless the player chose 可见 / 固定) and its sneak triangle
+  // the joystick: Mojang's official joystick_frame.png / joystick_knob.png (ui/touch/), pixelated and at the opacity
   const dr = P.draw;
   P.draw = function (ui) {
     dr.call(this, ui);
     const g = this.g;
-    if (!this.on() || g.state !== 'play' || ui.screen || !this.L) return;
-    const c = ui.ctx, L = this.L, th = g.touchHeld;
-    c.save(); c.globalAlpha = g.settings.touchOpacity ?? 0.7;
-    if (L.stickHome) {
-      const s = [...this.t.values()].find((q) => q.kind === 'stick'), vis = stickVis(g);
-      if (s || vis !== 'hide') {
-        const bx = s ? s.bx : L.stickHome.x, by = s ? s.by : L.stickHome.y, R = L.stickR;
-        const kx = s ? bx + clamp(s.x - bx, -R, R) : bx, ky = s ? by + clamp(s.y - by, -R, R) : by, kl = Math.hypot(kx - bx, ky - by), kk = kl > R ? R / kl : 1;
-        const nx = bx + (kx - bx) * kk, ny = by + (ky - by) * kk, sm = c.imageSmoothingEnabled;
-        c.imageSmoothingEnabled = true;
-        const B = pixDisc(R, 'base'), K = pixDisc(Math.max(3, Math.round(R * 0.5)), 'knob');
-        c.drawImage(B, Math.round(bx - R), Math.round(by - R));
-        c.drawImage(K, Math.round(nx - K.width / 2), Math.round(ny - K.height / 2));
-        c.imageSmoothingEnabled = sm;
-      }
-      if (L.stickSneak) this.btn(c, L.stickSneak, 'sneak', !!th.sneak || th.moveMode === 'sneak');
-    }
+    if (!this.on() || g.state !== 'play' || ui.screen || !this.L || !this.L.stickHome) return;
+    const c = ui.ctx, L = this.L, s = [...this.t.values()].find((q) => q.kind === 'stick'), vis = stickVis(g);
+    if (!(s || vis !== 'hide')) return;
+    const bx = s ? s.bx : L.stickHome.x, by = s ? s.by : L.stickHome.y, R = L.stickR;
+    let dx = 0, dy = 0;
+    if (s) { dx = s.x - bx; dy = s.y - by; const l = Math.hypot(dx, dy); if (l > R) { dx *= R / l; dy *= R / l; } }
+    // the knob slides half the joystick radius from the centre: its edge just reaches the frame
+    const nx = bx + dx * 0.5, ny = by + dy * 0.5;
+    c.save(); c.globalAlpha = g.settings.touchOpacity ?? 0.7; c.imageSmoothingEnabled = false;
+    const fr = TouchArt.get('joy_frame', false), kb = TouchArt.get('joy_knob', false);
+    if (fr) c.drawImage(fr, Math.round(bx - R), Math.round(by - R), 2 * R, 2 * R);
+    else { c.fillStyle = 'rgba(200,200,200,0.3)'; c.strokeStyle = 'rgba(40,40,40,0.85)'; c.lineWidth = 1; c.fillRect(Math.round(bx - R), Math.round(by - R), 2 * R, 2 * R); c.strokeRect(Math.round(bx - R) + 0.5, Math.round(by - R) + 0.5, 2 * R - 1, 2 * R - 1); }
+    if (kb) c.drawImage(kb, Math.round(nx - R * 0.5), Math.round(ny - R * 0.5), R, R);
+    else { c.fillStyle = 'rgba(225,225,225,0.6)'; c.fillRect(Math.round(nx - R * 0.5), Math.round(ny - R * 0.5), R, R); c.strokeRect(Math.round(nx - R * 0.5) + 0.5, Math.round(ny - R * 0.5) + 0.5, R - 1, R - 1); }
     c.restore();
   };
   // the joystick moves analogue (half pushed = slower), like Bedrock's
@@ -340,9 +294,6 @@ const touchDescFollows = (st) => {
       // (a boat turns at full speed for any sideways push: a thumb a little off straight made it sway - "开船一直晃")
       if (typeof Boat !== 'undefined' && this.player && this.player.vehicle instanceof Boat && Math.abs(r.strafe) < 0.35) r.strafe = 0;
     }
-    // the movement-mode key: walk / sprint / sneak, locked until it is pressed again
-    if (th && th.moveMode === 'sprint') r.sprint = true;
-    if (th && th.moveMode === 'sneak') r.sneak = true;
     return r;
   };
 })();
@@ -393,28 +344,19 @@ class QuickChatScreen extends MenuScreen {
 class TouchLayoutScreen extends MenuScreen {
   constructor(game, parent, done) {
     super(game, null); this.parent = parent; this.done = done || null; this.blurBg = false; this.bgDim = 0.35; this.pauses = false; this.drag = null; this.touchDrag = true; this.sel = null;
-    const s = game.settings; this.was = { layout: JSON.stringify(s.touchLayout || {}), scale: JSON.stringify(s.touchScale || {}), descOwn: s.touchDescOwn };
+    const s = game.settings; this.was = { layout: JSON.stringify(s.touchLayout || {}), scale: JSON.stringify(s.touchScale || {}) };
   }
   scaleOf(id) { return (this.game.settings.touchScale || {})[id] || 1; }
   setScale(id, k) {
     const s = this.game.settings;
-    if (id === 'descend') { if (touchDescFollows(s)) s.touchLayout = Object.assign({}, s.touchLayout || {}, { descend: this.descOffset() }); s.touchDescOwn = true; } // (stays where it is)
     s.touchScale = Object.assign({}, s.touchScale || {}, { [id]: Math.round(clamp(k, 0.5, 4) * 100) / 100 });
   }
-  // the fly-down button's place now as an offset of its own (while it follows jump its offset says nothing)
-  descOffset() {
-    const L = this.game.ui.touch.L, r = L && L.descend, b = L && L.descBase;
-    return r && b ? [Math.round(r.x + r.w / 2 - b.x - b.w / 2), Math.round(r.y + r.h / 2 - b.y - b.h / 2)] : [0, 0];
-  }
   save() { this.game.saveSettings(); if (this.done) { const d = this.done; this.done = null; d(); } else this.game.ui.open(this.parent); }
-  discard() { const s = this.game.settings; s.touchLayout = JSON.parse(this.was.layout); s.touchScale = JSON.parse(this.was.scale); s.touchDescOwn = this.was.descOwn; this.game.saveSettings(); this.game.ui.open(this.parent); }
-  ids() { return ['stick', 'dpad', 'stickSneak', 'sneak', 'jump', 'descend', 'moveMode', 'inv', 'pause', 'view', 'report', 'chat', 'emote', 'ai']; }
+  discard() { const s = this.game.settings; s.touchLayout = JSON.parse(this.was.layout); s.touchScale = JSON.parse(this.was.scale); this.game.saveSettings(); this.game.ui.open(this.parent); }
+  // only the controls that exist in the current Bedrock mode are editable
+  ids() { return ['stick', 'dpad', 'sneak', 'jump', 'attack', 'use', 'sprint', 'ai', 'inv', 'pause', 'view', 'report', 'chat', 'emote']; }
   rects() {
-    // (editAll: fly-down, interact and the stick's sneak too, which the game only shows now and then - touch.js layout)
-    const tc = this.game.ui.touch, out = {};
-    let L;
-    tc.editAll = true;
-    try { L = tc.layout(); } finally { tc.editAll = false; }
+    const tc = this.game.ui.touch, out = {}, L = tc.layout();
     for (const id of this.ids()) {
       if (id === 'stick') { if (L.stickHome) out.stick = { x: L.stickHome.x - L.stickR, y: L.stickHome.y - L.stickR, w: 2 * L.stickR, h: 2 * L.stickR }; }
       else if (L[id]) out[id] = L[id];
@@ -478,18 +420,16 @@ class TouchLayoutScreen extends MenuScreen {
   mouseDown(ui, mx, my, b) {
     for (const w of this.widgets) if (ui.hit(w, mx, my)) return super.mouseDown(ui, mx, my, b);
     const R = this.rects();
-    for (const id in R) { const r = R[id]; if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) { const s = this.game.settings, o = id === 'descend' && touchDescFollows(s) ? this.descOffset() : (s.touchLayout || {})[id] || [0, 0]; this.drag = { id, mx, my, o: [...o] }; if (this.sel !== id) { this.sel = id; this.layout(); } return; } }
+    for (const id in R) { const r = R[id]; if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) { const s = this.game.settings, o = (s.touchLayout || {})[id] || [0, 0]; this.drag = { id, mx, my, o: [...o] }; if (this.sel !== id) { this.sel = id; this.layout(); } return; } }
   }
   mouseMove(ui, mx, my) {
     if (!this.drag || !ui.mouse.down) return;
-    const s = this.game.settings, d = this.drag, follows = d.id === 'jump' && touchDescFollows(s);
+    const s = this.game.settings, d = this.drag;
     s.touchLayout = Object.assign({}, s.touchLayout || {}, { [d.id]: [Math.round(d.o[0] + mx - d.mx), Math.round(d.o[1] + my - d.my)] });
-    if (follows) delete s.touchLayout.descend; // (an old copy of jump's offset: fly-down keeps following it)
-    if (d.id === 'descend') s.touchDescOwn = true;
   }
   mouseUp() { if (this.drag) this.drag = null; }
   drawExtra(ui) {
-    const c = ui.ctx, R = this.rects(), names = { stick: '摇杆', dpad: '方向键', stickSneak: '潜行', sneak: '潜行', jump: '跳跃', descend: '下降', moveMode: '运动模式', inv: '背包', pause: '菜单', view: '折叠', report: '举报', chat: '聊天', emote: '表情', ai: 'AI' };
+    const c = ui.ctx, R = this.rects(), names = { stick: '摇杆', dpad: '方向键', sneak: '潜行/下降', jump: '跳跃/上升', attack: '攻击', use: '交互', sprint: '疾跑', ai: 'AI 伙伴', inv: '背包', pause: '菜单', view: '视角', report: '反馈', chat: '聊天', emote: '快捷聊天' };
     // (every box gets a dark 1px outline and a translucent backing: readable over snow, sky or a bright wall)
     const tip = this.sel ? '拖动按钮换位置；用 － ＋ 调这个按钮的大小' : '拖动按钮到顺手的位置；点一个按钮可以调它的大小', hy = this.hintY ?? (ui.h - 40);
     c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(this.hintX ?? Math.round(ui.w / 2 - Font.width(tip) / 2 - 3), hy - 2, this.hintW ?? (Font.width(tip) + 6), 12);
@@ -527,7 +467,57 @@ const FpsChoice = {
   },
 };
 
-// ---- the touch options: joystick, vibration, layout, frame rate, turning the screen ----
+// ---- the touch options: Bedrock control mode, joystick, vibration, layout, frame rate, turning the screen ----
+function setTouchMode(g, m) {
+  const s = g.settings;
+  // Four Bedrock modes: the split-control mode is stored as D-pad mode + the split flag (touchEffectiveMode).
+  if (m === 'dpadAim') { s.touchMode = 'dpadTap'; s.touchSplit = true; }
+  else { s.touchMode = m; s.touchSplit = false; }
+  s.touchStick = m === 'joystickTap' || m === 'joystickAim';
+  const tc = g.ui.touch;
+  if (tc) tc.reset();
+  g.touchPick = null; g.mouseBtn[0] = g.mouseBtn[2] = false; g.mouseClicked0 = false; g.useClicked = false;
+  g.applySettings(); g.saveSettings();
+}
+function wrapTouchText(str, maxW) {
+  const out = []; let line = '';
+  for (const ch of String(str)) {
+    if (ch === '\n') { out.push(line); line = ''; continue; }
+    if (line && Font.width(line + ch) > maxW) { out.push(line); line = ch; }
+    else line += ch;
+  }
+  if (line) out.push(line);
+  return out;
+}
+// Bedrock's Control Mode screen: the four touch modes, applied immediately (also while in a world)
+class TouchModeScreen extends MenuScreen {
+  constructor(game, parent) {
+    super(game, '操作模式');
+    this.parent = parent; this.pauses = game.state === 'play'; this.blurBg = true; this.bgDim = 0.5; this.titleY = 12;
+  }
+  pick(m) { setTouchMode(this.game, m); this.layout(); }
+  layout() {
+    const u = this.game.ui, g = this.game, cx = u.w / 2;
+    const w = Math.min(310, Math.max(220, u.w - 24)), x = cx - w / 2;
+    const eff = touchEffectiveMode(g);
+    let y = 28; const list = [];
+    for (const m of ['joystickTap', 'dpadTap', 'joystickAim', 'dpadAim']) {
+      list.push({ x, y, w, h: 21, label: (eff === m ? '当前：' : '') + TOUCH_MODE_NAMES[m], gold: eff === m,
+        onClick: () => this.pick(m) });
+      y += 24;
+    }
+    y += 4;
+    const desc = TOUCH_MODE_DESC[eff] || '';
+    this.descLines = wrapTouchText(desc, w - 8);
+    for (const ln of this.descLines) { list.push({ x: cx, y, w: 1, h: 10, text: true, text: ln, color: '#B8B8B8' }); y += 11; }
+    y += 4;
+    list.push({ x, y, w, h: 20, label: '完成', gold: true, onClick: () => this.back() });
+    this.widgets = list;
+  }
+  back() { this.game.saveSettings(); this.game.ui.open(this.parent); }
+  onEsc() { this.back(); }
+}
+
 (() => {
   const opts = OptionsListScreen.prototype.options;
   OptionsListScreen.prototype.options = function () {
@@ -535,14 +525,15 @@ const FpsChoice = {
     if (this.page !== 'touch') return list;
     const s = this.game.settings, g = this.game;
     const bt = (label, fn, extra) => ({ label, onClick: () => { fn(); g.applySettings(); g.saveSettings(); }, ...extra });
+    const base = touchModeOf(g), eff = touchEffectiveMode(g);
+    const modeBtn = Object.assign(bt(() => '操作模式：' + TOUCH_MODE_NAMES[eff], () => g.ui.open(new TouchModeScreen(g, this)),
+      { tip: ['切换成 Minecraft 手机版（基岩版）的四种操作方式', '选中后立刻生效'] }), { glowBlue: true });
+    const stick = base !== 'dpadTap' ? [Object.assign(bt(() => '摇杆可见性：' + { fixed: '固定（可见摇杆）', show: '可见', hide: '隐藏' }[s.touchStickVis || 'fixed'], () => {
+      const o = ['fixed', 'show', 'hide']; s.touchStickVis = o[(o.indexOf(s.touchStickVis || 'fixed') + 1) % o.length];
+    }), { tip: ['固定：摇杆一直显示在原位，中心不动（基岩版默认的可见摇杆）', '可见：摇杆闲置时显示在原位，按下后以手指位置为中心', '隐藏：闲置时不显示，按在左半屏时在手指处出现'] })] : [];
     return [
-      bt(() => '移动：' + (s.touchStick === false ? '方向键' : '摇杆'), () => { s.touchStick = s.touchStick === false; }),
-      ...(s.touchStick === false ? [] : [
-        Object.assign(bt(() => '摇杆可见性：' + { hide: '隐藏', show: '可见', fixed: '固定' }[s.touchStickVis || 'hide'], () => { const o = ['hide', 'show', 'fixed']; s.touchStickVis = o[(o.indexOf(s.touchStickVis || 'hide') + 1) % 3]; }),
-          { tip: ['隐藏：左半屏是移动热区，按下时才画出摇杆（网易版默认）', '可见：摇杆一直显示在原位，按在它附近都以它为中心', '固定：摇杆一直显示，中心固定不动'] }),
-      ]),
+      modeBtn, ...stick,
       ...list,
-      Object.assign(bt(() => '点击模式：轻点放置 / 长按挖掘', () => { }), { tip: ['轻点屏幕：放置方块 / 使用物品 / 攻击点到的生物 / 与方块互动', '按住不动：挖掘点到的方块（手持食物、弓等则为使用）', '在屏幕上拖动：转动视角'] }),
       bt(() => '震动：' + (s.vibrate === false ? '关' : '开'), () => { s.vibrate = s.vibrate === false; }),
       bt('编辑按钮布局…', () => g.ui.open(new TouchLayoutScreen(g, this))),
       Object.assign(bt(() => '帧率上限：' + FpsChoice.label(g, s.maxFps), () => FpsChoice.next(g)),

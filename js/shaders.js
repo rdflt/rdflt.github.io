@@ -916,7 +916,7 @@ class ShaderPack {
     if (!src) { this.customP = null; return true; }
     try {
       // accept both a ready wrapper source and a plain fragment (the importer stores the plain source)
-      if (typeof ShaderPacks !== 'undefined' && !String(src).includes('GUIMC_WRAPPED')) src = ShaderPacks.fragment(src);
+      if (typeof ShaderPacks !== 'undefined' && !String(src).includes('OPUSMC_WRAPPED')) src = ShaderPacks.fragment(src);
       this.customP = this.compileCustom(src);
       return true;
     } catch (e) {

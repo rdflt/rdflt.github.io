@@ -57,9 +57,9 @@
         else if (m.t === 'signal') { const p = this.peers.get(m.from); if (p && p.link) { try { p.link.signal(m.data, (d) => this.sig(p.id, d)).catch((err) => console.warn('lobby signal', err)); } catch (err) { } } }
         else if (m.t === 'gone') { try { this.dropPeer(m.id, '离开了'); } catch (err) { } }
       };
-      ws.onerror = () => { if (!settled) { this.state = 'closed'; finish(reject, new Error('连不上服务器：请检查服务器地址和端口是否正确（' + base + '）')); } };
+      ws.onerror = () => { if (!settled) { this.state = 'closed'; finish(reject, new Error('连不上服务器：请检查网络后重试')); } };
       ws.onclose = () => {
-        if (!settled) { this.state = 'closed'; finish(reject, new Error('连不上服务器：请检查服务器地址和端口是否正确（' + base + '）')); return; }
+        if (!settled) { this.state = 'closed'; finish(reject, new Error('连不上服务器：请检查网络后重试')); return; }
         if (this.state === 'open') { this.state = 'closed'; try { this.g.ui.message('和服务器断开了：已经在房间里的朋友不受影响，新的人暂时进不来', '#FFAA00'); } catch (e) { } }
       };
     });
@@ -87,7 +87,7 @@
       try { ws = this.ws = new WebSocket(p2pWsUrl(base)); } catch (e) { this.state = 'left'; reject(new Error('连不上服务器：' + (e && e.message || e))); return; }
       const failConn = (msg) => { if (this.state === 'connecting') { this.state = 'left'; if (!settled) finish(reject, new Error(msg)); } };
       const timer = setTimeout(() => { if (this.state === 'connecting') this.lost('连接超时：房主的网络可能不通，或者房主已经关了房间'); }, 30000);
-      ws.onopen = () => { try { ws.send(JSON.stringify({ t: 'join', code, token: (typeof Account !== 'undefined' && Account.token) || undefined, name: this.name })); } catch (e) { } };
+      ws.onopen = () => { try { ws.send(JSON.stringify({ t: 'join', code, token: (typeof Account !== 'undefined' && Account.token) || undefined, name: this.name, d: (window.OpusPresence && OpusPresence.id) || undefined })); } catch (e) { } };
       ws.onmessage = (e) => {
         if (typeof e.data !== 'string') return;
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
@@ -103,9 +103,9 @@
         } else if (m.t === 'error') { this.state = 'left'; clearTimeout(timer); if (!settled) finish(reject, new Error(m.reason || '没能进入房间')); }
         else if (m.t === 'closed') this.lost('房主关闭了房间');
       };
-      ws.onerror = () => failConn(joined ? '和服务器断开了' : '连不上服务器：请检查服务器地址和端口是否正确（' + base + '）');
+      ws.onerror = () => failConn(joined ? '和服务器断开了' : '连不上服务器：请检查网络后重试');
       ws.onclose = () => {
-        if (this.state === 'connecting' && !settled) failConn(joined ? '和服务器断开了' : '连不上服务器：请检查服务器地址和端口是否正确（' + base + '）');
+        if (this.state === 'connecting' && !settled) failConn(joined ? '和服务器断开了' : '连不上服务器：请检查网络后重试');
         else if (this.state !== 'left' && joined) this.lost('和服务器断开了');
       };
     });
@@ -124,26 +124,30 @@
       this.load();
     }
     base() { return srvBase(); }
-    rows() { return Math.max(2, Math.floor((this.game.ui.h - 86 - 58) / 24)); }
+    svOn() { const sv = window.Survival && Survival.info; return !!(sv && sv.enabled); }
+    listTop() { return this.svOn() ? 134 : 84; }
+    rows() { return this.svOn() ? Math.max(1, Math.floor((this.game.ui.h - 30 - this.listTop()) / 24)) : Math.max(2, Math.floor((this.game.ui.h - 86 - 58) / 24)); }
     async load(silent) {
       if (this.loading) return;
       const base = this.base();
       if (!base) { this.list = null; this.err = ''; return; }
       this.loading = true; if (!silent) this.err = '';
+      const svP = window.Survival ? Survival.refresh().catch(() => null) : Promise.resolve(null);
       try {
         const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 7000);
         let r;
         try { r = await fetch(base + '/api/public', { cache: 'no-store', signal: ac.signal }); } finally { clearTimeout(t); }
         const j = await r.json().catch(() => null);
         if (!r.ok || !j || j.error) throw new Error((j && j.error) || ('HTTP ' + r.status));
-        this.list = Array.isArray(j.rooms) ? j.rooms : [];
+        this.list = (Array.isArray(j.rooms) ? j.rooms : []).filter((r) => !(window.Survival && Survival.isOfficialCode(r.code)));
         this.err = '';
       } catch (e) {
         this.err = '连不上服务器：' + (e && e.name === 'AbortError' ? '超时' : (e.message || e));
         if (!this.list) this.list = [];
       }
+      await svP;
       this.loading = false; this.loadedAt = Date.now();
-      if (this.game.ui.screen === this && !this.field) this.layout();
+      if (this.game.ui.screen === this) this.layout();
     }
     layout() {
       const u = this.game.ui, cx = u.w / 2, n = this.rows(), list = this.list || [];
@@ -159,9 +163,17 @@
         { x: cx + 106, y: 66, w: 22, h: 14, label: '<', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } },
         { x: cx + 130, y: 66, w: 22, h: 14, label: '>', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } },
       ];
+      const sv = this.svOn() ? Survival.info : null;
+      if (sv) {
+        this.widgets.push({ x: cx + 56, y: 84, w: 46, h: 20, label: '管理员', tip: ['输入管理员密码解锁：踢出玩家、拉黑玩家 / 设备 / IP、使用指令与鲸鲸指令'],
+          onClick: () => { this.game.ui.hideInput(); this.game.ui.open(new Survival.adminScreen(this.game, this)); } });
+        this.widgets.push({ x: cx + 106, y: 84, w: 46, h: 20, gold: true, label: () => (sv.hosted ? '进入' : '上线中'), enabled: !!sv.hosted,
+          tip: ['官方常驻生存服（24 小时在线）', '默认世界 · 普通难度 · 禁止指令', '第一次进入会传送到 10 万格以内的随机坐标（高度 128），并得到 30 秒缓降'].concat(sv.hosted ? [] : ['房主正在上线，请稍后点「刷新列表」']),
+          onClick: () => { this.game.ui.hideInput(); Survival.enter(this.game, this); } });
+      }
       list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
         const full = (+r.players || 0) >= (+r.max || 4);
-        this.widgets.push({ x: cx + 106, y: 84 + i * 24, w: 46, h: 20, label: full ? '已满' : '进入', enabled: !full,
+        this.widgets.push({ x: cx + 106, y: this.listTop() + i * 24, w: 46, h: 20, label: full ? '已满' : '进入', enabled: !full,
           tip: [String(r.name || r.title || '房间'), `房主 ${r.host || r.owner || '?'}，${(+r.players || 0)}/${(+r.max || 4)} 人，${GM_CN[r.mode || r.gamemode] || ''}`].concat(full ? ['房间满了，等里面的人出来再进'] : []),
           onClick: () => this.enter(r.code) });
       });
@@ -214,18 +226,29 @@
       if (logged) { Font.draw(c, '你的名字', cx - 152, 31, '#A0A0A0'); Font.draw(c, fitText(Account.name, 146), cx - 150, 48, '#FFFFFF'); }
       if (!base) {
         Font.center(c, '还没有连接服务器', cx, 108, '#FFD24A');
-        Font.center(c, fitText('点下面的「服务器设置」填服务器地址并连接，就能查看公开房间、创建或加入房间', ui.w - 16), cx, 128, '#A0A0A0');
+        Font.center(c, fitText('点下面的「服务器设置」连接服务器，就能查看公开房间、创建或加入房间', ui.w - 16), cx, 128, '#A0A0A0');
         Font.center(c, fitText('不连服务器也可以点「局域网联机」和同一 Wi‑Fi 的朋友直连', ui.w - 16), cx, 144, '#A0A0A0');
       } else {
         Font.draw(c, '公开房间' + (list.length ? `（${list.length}）` : ''), cx - 152, 69, '#FFFFFF');
         if (!this.list) Font.center(c, this.err ? this.err : '正在读取公开房间…', cx, 112, this.err ? '#FF6060' : '#A0A0A0');
         else if (!list.length) {
-          Font.center(c, '现在没有公开房间', cx, 104, '#FFFFFF');
-          Font.center(c, fitText('输入朋友的邀请码点「加入」，或者点「创建房间」把你的世界公开出来', ui.w - 16), cx, 122, '#A0A0A0');
-          if (this.err) Font.center(c, fitText(this.err, ui.w - 16), cx, 140, '#FF6060');
+          const ey = this.listTop() + 20;
+          Font.center(c, '现在没有公开房间', cx, ey, '#FFFFFF');
+          Font.center(c, fitText('输入朋友的邀请码点「加入」，或者点「创建房间」把你的世界公开出来', ui.w - 16), cx, ey + 18, '#A0A0A0');
+          if (this.err) Font.center(c, fitText(this.err, ui.w - 16), cx, ey + 34, '#FF6060');
         } else if (this.err) Font.draw(c, fitText('刷新失败：' + this.err, 200), cx - 50, 69, '#FF6060');
+        const sv = this.svOn() ? Survival.info : null;
+        if (sv) {
+          const y0 = 80;
+          c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(cx - 152, y0, 304, 48);
+          c.strokeStyle = '#FFD24A'; c.lineWidth = 1; c.strokeRect(cx - 152.5, y0 + 0.5, 304, 47);
+          Font.draw(c, fitText('★ 官方常驻生存服 · ' + (sv.name || ''), 196), cx - 148, y0 + 4, '#FFD24A');
+          Font.draw(c, sv.hosted ? `运行中 · 在线 ${sv.online | 0} 人` : (sv.error ? '状态未知' : '房主正在上线…'), cx - 148, y0 + 15, sv.hosted ? '#80FF80' : '#FFAA55');
+          Font.draw(c, fitText('默认世界 · 普通难度 · 禁止指令 · 24 小时在线', 298), cx - 148, y0 + 27, '#D0D0D0');
+          Font.draw(c, fitText('首次进入随机传送 ±10 万格 · 高度 128 · 30 秒缓降', 298), cx - 148, y0 + 37, '#A0A0A0');
+        }
         list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
-          const y = 84 + i * 24;
+          const y = this.listTop() + i * 24;
           c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(cx - 152, y, 254, 20);
           Font.draw(c, fitText(String(r.name || r.title || '房间'), 248), cx - 149, y + 2, '#FFFFFF');
           const st = `${(+r.players || 0)}/${(+r.max || 4)} 人 · ${GM_CN[r.mode || r.gamemode] || '生存'} · ${ageText(r.started || r.created)}`;

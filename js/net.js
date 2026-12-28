@@ -31,11 +31,11 @@ const pinvToOurs = (s) => s < 36 ? s : s <= 39 ? 36 + 39 - s : -1;
 // A page served over https (the published game, iOS, the APK's appassets origin)
 // cannot open a plain ws:// socket: the browser blocks it as mixed content. Normalise
 // every address in one place so the UI, the test button and NetClient all agree.
-//   wss://mc.example.com:8443/guimc   the normal case (TLS terminates at Caddy/Nginx)
-//   https://mc.example.com/guimc      accepted and converted to wss://
-//   mc.example.com:8443/guimc          scheme added
+//   wss://mc.example.com:8443/opusmc   the normal case (TLS terminates at Caddy/Nginx)
+//   https://mc.example.com/opusmc      accepted and converted to wss://
+//   mc.example.com:8443/opusmc          scheme added
 function netSecurePage() {
-  try { return location.protocol === 'https:' && !window.GUIMC_ANDROID; } catch (e) { return false; }
+  try { return location.protocol === 'https:' && !window.OPUSMC_ANDROID; } catch (e) { return false; }
 }
 function normalizeNetUrl(raw, opts) {
   let s = String(raw == null ? '' : raw).trim();
@@ -828,10 +828,12 @@ class NetClient {
   // faintly through walls; one sneaking: dimmed, hidden by walls; none for the invisible
   drawNames(a) {
     const g = this.g;
+    // 2.3.0 防矿透：本地房间/常驻生存服去掉穿墙可见的玩家名牌（只有直视、无遮挡时才显示），避免隔着石头定位玩家与矿洞
+    const noXrayNames = !!(g.world && g.world.antiXray);
     for (const e of g.entities) {
       if (!(e instanceof NetPlayer) || e.dead || e.invisible) continue;
       const h = e.netSwim || e.gliding ? 0.6 : e.sneaking ? 1.5 : e.h;
-      g.drawNameTag(e, e.ipos(a), e.name, { color: (this.colors && this.colors.get(e.name)) || '#FFFFFF', max: 64, h, through: !e.sneaking, faded: e.sneaking });
+      g.drawNameTag(e, e.ipos(a), e.name, { color: (this.colors && this.colors.get(e.name)) || '#FFFFFF', max: 64, h, through: noXrayNames ? false : !e.sneaking, faded: e.sneaking });
     }
   }
 }
@@ -1143,7 +1145,7 @@ Game.prototype.netBreak = function (pos) {
 Game.prototype.joinServer = function (url, name) {
   const n = normalizeNetUrl(url);
   if (!n) {
-    this.ui.open(new ConfirmScreen(this, '联机地址格式不对', '请输入 wss:// 或 ws:// 开头的地址，例如 wss://mc.example.com:8443/guimc', '返回', () => this.ui.open(new TitleScreen(this))));
+    this.ui.open(new ConfirmScreen(this, '联机地址格式不对', '请输入 wss:// 或 ws:// 开头的地址，例如 wss://mc.example.com:8443/opusmc', '返回', () => this.ui.open(new TitleScreen(this))));
     return;
   }
   if (this.world) { this.unloadAll(); this.world = null; }
@@ -1584,7 +1586,7 @@ class DirectConnectScreen extends MenuScreen {
       if (this.field !== f) Font.draw(c, this[f], r.x + 4, r.y + 6, '#E0E0E0');
     }
     if (this.note) Font.center(c, fitText(this.note, ui.w - 12), cx, 188, this.noteColor);
-    Font.center(c, fitText('WSS 示例：wss://mc.example.com:8443/guimc', ui.w - 12), cx, 202, '#808080');
+    Font.center(c, fitText('WSS 示例：wss://mc.example.com:8443/opusmc', ui.w - 12), cx, 202, '#808080');
     Font.center(c, fitText(netSecurePage() ? 'https 页面会自动把 ws:// 升级成 wss://，服务器必须支持 TLS' : '同一 Wi-Fi 可用 ws://192.168.1.5:8780', ui.w - 12), cx, 214, '#808080');
   }
   onEsc() { this.game.ui.hideInput(); this.game.ui.open(this.parent || new TitleScreen(this.game)); }
@@ -1835,7 +1837,7 @@ function netShotTick() {
       e = t === 'trident' ? new ThrownTrident(g, m.x, y, m.z, [0, 0, 0], null, makeStack('trident', 1)) : new Arrow(g, m.x, y, m.z, [0, 0, 0], null); if (t === 'spectral_arrow') e.tip = makeStack('spectral_arrow', 1);
       e.netGrav = t === 'trident' ? 0.05 : 0.05; kind = 'shot';
     } else if (t in NET_SPRITE || t === 'wither_skull' || t === 'shulker_bullet') {
-      if (t === 'wither_skull') { e = new WitherSkull(g, m.x, y, m.z, [0, 0, 0], null, false); }
+      if (t === 'wither_skull' && typeof WitherSkull !== 'undefined') { e = new WitherSkull(g, m.x, y, m.z, [0, 0, 0], null, false); }
       else if (t === 'shulker_bullet') { e = new ShulkerBullet(g, m.x, y, m.z, null, null); }
       else if (t === 'llama_spit') { e = new MobShot(g, m.x, y, m.z, [0, 0, 0], null, { sprite: 'p_generic_2' }); }
       else { e = new Entity(g, m.x, y, m.z, 0.25, 0.25); const k = NET_SPRITE[t]; e.spriteLayer = k && ITEM_KEY[k] !== undefined ? ITEMS[ITEM_KEY[k]].tex : T('p_generic_0'); }
@@ -2086,7 +2088,7 @@ function netApplyEquip(net, e, slots) {
     if (e instanceof Llama) e.carpet = /_carpet$/.test(bk) ? body : null;
     else if (e instanceof Horse) e.armorItem = body;
     else if (e instanceof Wolf) e.armor = body;
-    else if (e instanceof HappyGhast) e.harness = body;
+    else if (typeof HappyGhast !== 'undefined' && e instanceof HappyGhast) e.harness = body;
     else if (e instanceof Nautilus) e.armorItem = body;
   }
 }
@@ -2460,9 +2462,15 @@ function netRecipe(o) {
   };
 })();
 // the game mode on a server: an operator's switch (F3 + F4 / F3 + N, the pause menu) asks the server (/gamemode)
+// 2.3.0 防矿透：本地房间的客人、常驻生存服一律不能切旁观/创造（旁观 noClip 可穿墙透视）；单机必须开启“允许命令”
 Game.prototype.requestMode = function (m) {
-  if (!this.net) { this.setMode(m); return; }
-  if ((this.net.opLevel | 0) < 2) { this.ui.message('[调试]：无法切换游戏模式；没有权限', '#FF5555'); return; }
+  if (this.p2pGuest) { this.ui.message('无法切换游戏模式；常驻生存服/本地房间的玩家不能切换模式', '#FF5555'); return; }
+  if (this.p2pHost && this.p2pHost.survivalHost) { this.ui.message('无法切换游戏模式；常驻生存服固定为生存模式', '#FF5555'); return; }
+  if (!this.net) {
+    if (!this.cheats) { this.ui.message('无法切换游戏模式；没有权限（需要开启“允许命令”）', '#FF5555'); return; }
+    this.setMode(m); return;
+  }
+  if ((this.net.opLevel | 0) < 2) { this.ui.message('无法切换游戏模式；没有权限', '#FF5555'); return; }
   this.net.chat('/gamemode ' + m);
 };
 // the shulker clinging to a wall or a ceiling: turned about its block's middle so its base is on that face

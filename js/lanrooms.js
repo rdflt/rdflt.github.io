@@ -5,8 +5,8 @@
 // 世界数据仍然走 WebRTC 直连，这里只交换房间名片。
 // ---------------------------------------------------------------------------
 (() => {
-  const CHANNEL = 'guimc-lan-rooms-v1';
-  const LS_PREFIX = 'guimc-lan-room:';
+  const CHANNEL = 'opusmc-lan-rooms-v1';
+  const LS_PREFIX = 'opusmc-lan-room:';
   const TTL = 8500;
   const now = () => Date.now();
   // 本 APK 的壳注入的是 NativeBridge（getLanIp / getPort），它没有 UDP 广播：startLanDiscovery / lanRooms /
@@ -14,7 +14,7 @@
   // （房间名片里的本机配对地址）用 getLanIp() + getPort() 顶出来。
   const native = () => {
     try {
-      if (!window.GUIMC_ANDROID) return null;
+      if (!window.OPUSMC_ANDROID) return null;
       if (window.AndroidBridge) return window.AndroidBridge;
       const N = window.NativeBridge;
       if (!N || typeof N.getLanIp !== 'function' || typeof N.getPort !== 'function') return null;
@@ -123,7 +123,7 @@
       host: (typeof Account !== 'undefined' && Account.loggedIn && Account.name) || g.settings.netName || '房主',
       players: p.length + 1, max: (typeof P2P_MAX === 'number' ? P2P_MAX : 4),
       mode: g.mode || 'survival', server: localServer(),
-      ver: (window.GUIMC_VERSION || '1.2'), at: now(), sid: selfId,
+      ver: (window.OPUSMC_VERSION || '1.2'), at: now(), sid: selfId,
     };
   }
   function post(r) {
@@ -266,7 +266,7 @@ class LanRoomListScreen extends MenuScreen {
       Font.center(c, searching ? '正在查找局域网中的游戏…' : '没有找到局域网游戏', cx, Y + H * 0.38, searching ? '#B0B0B0' : '#FFFFFF');
       // 本 APK 的壳没有 UDP 广播，做不到「同一 Wi-Fi 自动发现」：房主要在暂停 → 本地房间 里把
       // 「本机地址 IP:端口」和邀请码发给客人，客人在「邀请码」页填房主地址后加入。
-      const native = !!(window.GUIMC_ANDROID && window.AndroidBridge);
+      const native = !!(window.OPUSMC_ANDROID && window.AndroidBridge);
       Font.center(c, native ? '同一 Wi-Fi 下有人开房间后，会自动出现在这里' : '本版不能自动发现：请让房主把「本机地址 IP:端口」和邀请码发给你', cx, Y + H * 0.38 + 14, '#707070');
       Font.center(c, native ? '也可以点「邀请码」加入本地房间，或「WSS 服务器」直连' : '点「邀请码」→ 填房主地址（IP:端口）与邀请码 → 加入', cx, Y + H * 0.38 + 28, '#707070');
     } else {
@@ -289,8 +289,8 @@ class LanRoomListScreen extends MenuScreen {
       if (this.rooms.length > rows) Font.draw(c, '滚轮查看更多', X + 6, Y + H - 9, '#808080');
     }
     // 本 APK 的壳没有 UDP 广播，做不到自动发现：别再写「APK 内置局域网发现」。
-    const native = !!(window.GUIMC_ANDROID && window.AndroidBridge);
-    Font.draw(c, (native ? 'APK 内置局域网发现' : (window.GUIMC_ANDROID ? '本版：手动填房主地址（IP:端口）加入' : '网页版：同设备标签页 / 直接连接')) + ' · 房间最多 4 人', X + 6, Y + H + 4, '#909090');
+    const native = !!(window.OPUSMC_ANDROID && window.AndroidBridge);
+    Font.draw(c, (native ? 'APK 内置局域网发现' : (window.OPUSMC_ANDROID ? '本版：手动填房主地址（IP:端口）加入' : '网页版：同设备标签页 / 直接连接')) + ' · 房间最多 4 人', X + 6, Y + H + 4, '#909090');
   }
 }
 window.LanRoomListScreen = LanRoomListScreen;

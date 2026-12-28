@@ -38,7 +38,7 @@
   function buildRequest(cfg, messages, stream, maxTokens) {
     cfg = cfg || {};
     var key = String(cfg.key || '').trim();
-    if (!key) throw new Error('还没有设置 AI 接口：在「AI 伙伴」里点「AI 接口设置…」');
+    if (!key) throw new Error('还没有可用 AI：请先登录服务器账号，登录后会自动使用免费 AI');
     var explicitClaude = /^(claude|anthropic|messages)$/i.test(String(cfg.protocol || ''));
     var url;
     try { url = new URL(String(cfg.base || (explicitClaude ? DEFAULT_CLAUDE_BASE : DEFAULT_BASE)).trim()); }

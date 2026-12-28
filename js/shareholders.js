@@ -13,7 +13,7 @@
 const Share = {
   count: 0, seq: -1, pool: [], at: 0, me: null, err: '', news: [], ok: false,
   url(q) { return RoomService.base() + '/api/shareholders' + (q || ''); },
-  async get(q) { const f = await fetch(this.url(q)); if (!f.ok) throw new Error('股东名单读取失败（' + f.status + '）'); return f.json(); },
+  async get(q) { const f = await fetch(this.url(q)); if (!f.ok) throw new Error('注册玩家 ID 读取失败（' + f.status + '）'); return f.json(); },
   // the first look: the count, a sample of names (random ones and the newest), shuffled
   async load() {
     const r = await this.get('');
@@ -34,18 +34,6 @@ const Share = {
     if (this.news.length > 20) this.news.splice(0, this.news.length - 20);
   },
   async mine() { if (!Account.loggedIn) { this.me = null; return; } try { this.me = await Account.api('/api/account/shareholders/me', {}); } catch (e) { } },
-  async join() {
-    // (the follow told to the account first - the service lets in only those it knows follow. Following is all it
-    // asks, no 三连 (the user 11-13): only the follow is read and told, not the whole unlock check)
-    try {
-      if (typeof Toy !== 'undefined' && !Toy.phoneWeb && (await Toy.ready()) && (await Toy.following()) === true) await Account.api('/api/account/unlocks', { follow: true });
-    } catch (e) { }
-    const r = await Account.api('/api/account/shareholders/join', {});
-    this.me = r; this.count = Math.max(this.count, r.count | 0);
-    if (r.name && !this.pool.includes(r.name)) this.pool.push(r.name);
-    return r;
-  },
-  async leave() { const r = await Account.api('/api/account/shareholders/leave', {}); this.me = r; this.count = r.count | 0; return r; },
   // the next name to show (round the pool; nothing yet: an empty seat)
   next() {
     if (!this.pool.length) return null;
@@ -104,7 +92,7 @@ const SHARE_STYLES = [
       }
       for (const it of st.items) it.x -= it.v * dt * (1 - S.slow * 0.85);
       st.items = st.items.filter((it) => it.x + it.w > -4);
-      for (const nw of Share.news.splice(0)) st.top.push({ text: '欢迎 ' + nw.name + ' 成为第 ' + nw.no + ' 位股东！', t: 0 });
+      for (const nw of Share.news.splice(0)) st.top.push({ text: '新玩家 ' + nw.name + ' 已注册！', t: 0 });
       for (const x of st.top) x.t += dt;
       st.top = st.top.filter((x) => x.t < 4);
       // the player's own name: in (from the right like any danmaku, or sent up from the join button), easing to a stop
@@ -152,7 +140,7 @@ const SHARE_STYLES = [
           const gx = Math.round(h.cx + Math.cos(i * 0.785 + 0.3) * (w / 2 + 14)), gy = Math.round(my + Math.sin(i * 0.785 + 0.3) * (6 * k + 6));
           c.fillStyle = 'rgba(255,240,180,' + (a * q).toFixed(2) + ')'; c.fillRect(gx, gy - 1, 1, 3); c.fillRect(gx - 1, gy, 3, 1);
         }
-        SH.text(c, h.kind === 'join' ? '欢迎你成为第 ' + h.no + ' 位股东！' : '你在这里 · 第 ' + h.no + ' 位股东', S.w / 2, by + bh + 8, '#FFFFFF', 1, a, true);
+        SH.text(c, '你的注册玩家 ID · 第 ' + h.no + ' 位', S.w / 2, by + bh + 8, '#FFFFFF', 1, a, true);
       }
     },
     draw(S, c, t) {
@@ -240,7 +228,7 @@ const SHARE_STYLES = [
       const gl = c.createRadialGradient(h.x, h.y, 0, h.x, h.y, w / 2 + 40); gl.addColorStop(0, 'rgba(255,214,90,' + (0.35 * a).toFixed(2) + ')'); gl.addColorStop(1, 'rgba(255,214,90,0)');
       c.fillStyle = gl; c.fillRect(h.x - w / 2 - 44, h.y - w / 2 - 44, w + 88, w + 88);
       SH.text(c, h.name, h.x, h.y - 4 * k, '#FFE94A', k, a, true);
-      if (bt > 0.3) SH.text(c, h.kind === 'join' ? '欢迎你成为第 ' + h.no + ' 位股东！' : '你在这里 · 第 ' + h.no + ' 位股东', h.x, h.y + 4 * k + 8, '#FFFFFF', 1, a * Math.min(1, (bt - 0.3) * 3), true);
+      if (bt > 0.3) SH.text(c, '你的注册玩家 ID · 第 ' + h.no + ' 位', h.x, h.y + 4 * k + 8, '#FFFFFF', 1, a * Math.min(1, (bt - 0.3) * 3), true);
     },
     draw(S, c, t) {
       const g = c.createLinearGradient(0, 0, 0, S.h); g.addColorStop(0, '#03051A'); g.addColorStop(1, '#1C1236');
@@ -301,39 +289,36 @@ class ShareholdersScreen extends MenuScreen {
     const u = this.game.ui, W = Math.min(u.w - 12, 360), x0 = Math.floor(u.w / 2 - W / 2), bw = Math.floor((W - 8) / 3), y = u.h - 24, inn = !!(Share.me && Share.me.in);
     this.widgets = [
       { x: x0, y, w: bw, h: 20, label: '返回', onClick: () => this.back() },
-      { x: x0 + bw + 4, y, w: bw, h: 20, gold: !inn, enabled: !this.busy, label: () => (this.busy ? '…' : inn ? '第 ' + Share.me.no + ' 位股东' : '加入股东名单'),
-        tip: inn ? ['你已经在股东名单里了', '再点一下可以退出'] : ['用你的 B站 昵称加入股东名单'], onClick: () => (inn ? this.askLeave() : this.join()) },
-      { x: x0 + 2 * (bw + 4), y, w: bw, h: 20, glowBlue: inn, enabled: !this.heroOn, label: '找到我', tip: ['在名单里找到你自己'], onClick: () => this.findMe() },
+      { x: x0 + bw + 4, y, w: bw, h: 20, enabled: true, label: '我的 ID', tip: inn ? ['你的注册玩家 ID：' + this.me, '点一下复制到剪贴板'] : ['登录后查看并复制你的注册玩家 ID'], onClick: () => this.copyMyId() },
+      { x: x0 + 2 * (bw + 4), y, w: bw, h: 20, glowBlue: inn, enabled: !this.heroOn, label: '找到我', tip: ['在名单里找到你的玩家 ID'], onClick: () => this.findMe() },
     ];
+  }
+  async copyMyId() {
+    const g = this.game;
+    if (!Account.loggedIn) {
+      g.ui.open(new LoginScreen(g, () => { g.ui.open(this); Share.mine().then(() => { this.layout(); this.copyMyId(); }); }, () => g.ui.open(this)));
+      return;
+    }
+    await Share.mine();
+    this.layout();
+    if (!this.me) { this.say('当前账号没有注册玩家 ID'); return; }
+    try { await navigator.clipboard.writeText(this.me); this.say('已复制玩家 ID：' + this.me); }
+    catch (e) { this.say('你的注册玩家 ID：' + this.me); }
   }
   back() { this.game.ui.open(this.parent || new TitleScreen(this.game)); }
   onEsc() { if (this.st && this.st.hero) { this.st.hero.skip = true; return; } this.back(); }
-  async join() {
-    const g = this.game;
-    if (!Account.loggedIn) { g.ui.open(new LoginScreen(g, () => { g.ui.open(this); this.join(); }, () => g.ui.open(this))); return; }
-    if (this.busy) return;
-    this.busy = true; this.layout();
-    try {
-      await Share.join();
-      Sound.ev && Sound.ev('entity.player.levelup', null, 0.8, 1);
-      if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('share_join');
-      this.busy = false; this.layout(); this.launch('join');
-    } catch (e) { this.busy = false; this.say(e.message); this.layout(); }
-  }
-  askLeave() {
-    const g = this.game;
-    g.ui.open(new ConfirmScreen(g, '要退出股东名单吗？', '你的名字会从名单里拿掉（以后还可以重新加入）', '退出', async (yes) => {
-      g.ui.open(this);
-      if (!yes) return;
-      try { await Share.leave(); this.say('已经退出股东名单'); } catch (e) { this.say(e.message); }
-      this.layout();
-    }));
-  }
   say(t) { this.note = t; this.noteT = performance.now(); }
   // 找到我: the player's own name into the flow, standing out of it (the look's own way: a danmaku stopping in the
   // middle, a rocket bursting into it)
-  findMe() {
-    if (!this.me) { this.say(Account.loggedIn ? '先点「加入股东名单」，再来找自己' : '先登录，再加入股东名单'); return; }
+  async findMe() {
+    const g = this.game;
+    if (!Account.loggedIn) {
+      g.ui.open(new LoginScreen(g, () => { g.ui.open(this); Share.mine().then(() => { this.layout(); this.findMe(); }); }, () => g.ui.open(this)));
+      return;
+    }
+    await Share.mine();
+    this.layout();
+    if (!this.me) { this.say('当前账号没有注册玩家 ID'); return; }
     this.launch('find');
   }
   // (kind: 'find', or 'join' - thrown in from the join button)
@@ -366,7 +351,7 @@ class ShareholdersScreen extends MenuScreen {
     const g = c.createLinearGradient(0, ui.h - 34, 0, ui.h); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.6)');
     c.fillStyle = g; c.fillRect(0, ui.h - 34, ui.w, 34);
     if (this.note && now - this.noteT < 4000) SH.text(c, fitText(this.note, ui.w - 16), ui.w / 2, ui.h - 36, '#FFD24A', 1, Math.min(1, (4000 - (now - this.noteT)) / 500), true);
-    if (this.loading) SH.text(c, '正在读取股东名单…', ui.w / 2, ui.h / 2, '#E0E0E0', 1, 1, true);
+    if (this.loading) SH.text(c, '正在读取注册玩家 ID…', ui.w / 2, ui.h / 2, '#E0E0E0', 1, 1, true);
     else if (Share.err && !Share.ok) SH.text(c, fitText(Share.err, ui.w - 16), ui.w / 2, ui.h / 2, '#FF7070', 1, 1, true);
     for (const w of this.widgets) ui.button(w);
     for (const w of this.widgets) if (w.tip && ui.hit(w)) ui.tooltip(w.tip.map((x) => ({ text: x })), ui.mouse.x, ui.mouse.y);
@@ -377,25 +362,25 @@ class ShareholdersScreen extends MenuScreen {
     const c = ui.ctx, cx = ui.w / 2, now = performance.now();
     const g = c.createLinearGradient(0, 0, 0, 44); g.addColorStop(0, 'rgba(0,0,0,0.65)'); g.addColorStop(1, 'rgba(0,0,0,0)');
     c.fillStyle = g; c.fillRect(0, 0, ui.w, 44);
-    const title = '股东名单', tw = Font.width(title) * 2, tx = Math.round(cx - tw / 2);
+    const title = '注册玩家 ID', tw = Font.width(title) * 2, tx = Math.round(cx - tw / 2);
     SH.text(c, title, tx, 4, '#F2C94C', 2);
     const sw = ((t * 0.5) % 1.6 - 0.3) * (tw + 40) - 20;
     c.save(); c.beginPath(); c.rect(tx + sw, 0, 10, 24); c.clip(); SH.text(c, title, tx, 4, '#FFF8D8', 2, 1, false, false); c.restore();
     this.shown += (Share.count - this.shown) * Math.min(1, dt * 3);
     if (Math.abs(Share.count - this.shown) < 0.5) this.shown = Share.count;
     this.bump = Math.max(0, this.bump - dt * 2.5);
-    const num = Math.round(this.shown).toLocaleString('en-US'), line = '感谢 ' + num + ' 位股东', lw = Font.width(line), k = 1 + this.bump * 0.25;
+    const num = Math.round(this.shown).toLocaleString('en-US'), line = '共 ' + num + ' 位注册玩家 · 公开 ID 名单', lw = Font.width(line), k = 1 + this.bump * 0.25;
     SH.text(c, line, cx, 25 - (k - 1) * 4, this.bump > 0 ? '#FFFFFF' : '#E8E8E8', k, 1, true);
     // (live: a red dot breathing)
     const dx = Math.round(cx + lw * k / 2 + 6), a = 0.5 + 0.5 * Math.sin(now / 300);
     c.fillStyle = 'rgba(255,60,60,' + (0.5 + 0.5 * a).toFixed(2) + ')'; c.fillRect(dx, 27, 4, 4);
-    SH.text(c, '实时', dx + 7, 25, '#FF8080', 1, 0.9);
+    SH.text(c, '公开', dx + 7, 25, '#FF8080', 1, 0.9);
     for (const p of this.plus) { const s = (now - p.t) / 1000; SH.text(c, '+' + p.n, cx + lw / 2 + 36, 22 - s * 14, '#7CFF7C', 1, 1 - s / 1.4, true); }
     this.plus = this.plus.filter((p) => now - p.t < 1400);
     let y = 44;
     for (const x of this.toast) {
       const s = (now - x.t) / 1000; if (s > 4) continue;
-      const text = fitText('欢迎 ' + x.name + ' 成为第 ' + x.no + ' 位股东！', ui.w * 0.6), w = Font.width(text) + 10, ox = s < 0.3 ? (1 - s / 0.3) * (w + 8) : s > 3.6 ? ((s - 3.6) / 0.4) * (w + 8) : 0;
+      const text = fitText('新玩家 ' + x.name + ' 已注册！', ui.w * 0.6), w = Font.width(text) + 10, ox = s < 0.3 ? (1 - s / 0.3) * (w + 8) : s > 3.6 ? ((s - 3.6) / 0.4) * (w + 8) : 0;
       if (this.style().id === 'danmaku') continue;
       c.fillStyle = 'rgba(40,24,0,0.75)'; c.fillRect(ui.w - w - 6 + ox, y, w, 12); c.fillStyle = '#F2C94C'; c.fillRect(ui.w - w - 6 + ox, y, 2, 12);
       SH.text(c, text, ui.w - w - 1 + ox, y + 2, '#FFE9A0'); y += 14;
@@ -404,18 +389,8 @@ class ShareholdersScreen extends MenuScreen {
   }
 }
 
-// the way in: follow the UP first (in Bilibili - elsewhere it can't be seen, so not asked), as the single-player
-// game's own gate does
-async function openShareholders(g, parent) {
-  // (a super administrator - the UP, who can't follow themselves - and an account the service already knows follows:
-  // straight in, as the single-player gate does; the UP was kept out by Bilibili's "not following" - the user 11-13)
-  if (typeof Account !== 'undefined' && Account.loggedIn && Account.data && (Account.data.super || (Account.unlocks && Account.unlocks.follow))) { g.ui.open(new ShareholdersScreen(g, parent)); return; }
-  let f = null, err = null;
-  if (typeof Toy !== 'undefined' && Toy.following) { try { f = await Toy.following(); } catch (e) { err = e; } }
-  if (f === false && !err && typeof FollowGateScreen !== 'undefined') {
-    g.ui.open(new FollowGateScreen(g, parent, () => g.ui.open(new ShareholdersScreen(g, parent)), '关注 UP 主「土豆味小哲」后就能进入股东名单'));
-    return;
-  }
+// 注册玩家 ID 名单：所有玩家公开可见，登录后可复制自己的 ID
+function openShareholders(g, parent) {
   g.ui.open(new ShareholdersScreen(g, parent));
 }
 
@@ -427,6 +402,6 @@ async function openShareholders(g, parent) {
     const g = this.game, u = g.ui;
     if (typeof RoomService === 'undefined' || !RoomService.base() || typeof Checkin === 'undefined' || !(typeof Live === 'undefined' || Live.on('title.shareholders'))) return;
     const r = Checkin.titleRect(u), ck = this.widgets.find((w) => w.checkin);
-    this.widgets.push({ x: r.x, y: ck ? ck.y + ck.h + 4 : r.y, w: r.w, h: 16, label: '股东名单', gold: true, tip: ['关注 UP 主后，把你的名字加进股东名单'], onClick: () => openShareholders(g, this) });
+    this.widgets.push({ x: r.x, y: ck ? ck.y + ck.h + 4 : r.y, w: r.w, h: 16, label: '注册玩家 ID', gold: true, tip: ['查看所有注册玩家的 ID', '登录后可复制自己的玩家 ID'], onClick: () => openShareholders(g, this) });
   };
 })();

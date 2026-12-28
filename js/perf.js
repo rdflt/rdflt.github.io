@@ -494,9 +494,9 @@ Game.prototype.perfReport = function (ms = 10000) {
   const ui = this.ui;
   if (!PerfMon.record(this, ms, (text) => {
     console.log(text);
-    copyText(text).then(ok => ui.message(ok ? '[调试]：性能报告已复制到剪贴板' : '[调试]：性能报告已输出到浏览器控制台（无法写入剪贴板）', '#FFFF55'));
+    copyText(text).then(ok => ui.message(ok ? '性能报告已复制到剪贴板' : '性能报告已输出到浏览器控制台（无法写入剪贴板）', '#FFFF55'));
   })) return;
-  ui.message(`[调试]：正在记录性能数据（${ms / 1000} 秒）…`, '#FFFF55');
+  ui.message(`正在记录性能数据（${ms / 1000} 秒）…`, '#FFFF55');
 };
 
 // ---- long-run test (PERF_PLAN.md) ----------------------------------------------------------------------------
@@ -522,7 +522,7 @@ Game.prototype.longRun = function (min = 60) {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `longrun-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.csv`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    ui.message(`[调试]：长时间测试结束（${rows.length} 秒），数据已下载`, '#FFFF55');
+    ui.message(`长时间测试结束（${rows.length} 秒），数据已下载`, '#FFFF55');
   };
   g.longRunTimer = setInterval(() => {
     sec++;
@@ -553,6 +553,6 @@ Game.prototype.longRun = function (min = 60) {
     if (sec >= min * 60) finish();
   }, 1000);
   g.longRunStop = finish;
-  ui.message(`[调试]：长时间测试开始（${min} 分钟）`, '#FFFF55');
+  ui.message(`长时间测试开始（${min} 分钟）`, '#FFFF55');
   return '开始';
 };

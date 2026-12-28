@@ -222,6 +222,7 @@ else{W.addEventListener("load",arm,false);}
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>OpusMC</title>
+<script>window.OPUSMC_VERSION = '2.4.0';</script>
 <style>
   html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000;
     touch-action: none; overscroll-behavior: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
@@ -349,6 +350,7 @@ else{W.addEventListener("load",arm,false);}
 <script src="js/mods_ui.js"></script>
 <script src="js/modui.js"></script>
 <script src="js/mods_code.js"></script>
+<script src="js/native_store.js"></script>
 <script src="js/main.js"></script>
 <script src="js/ysm_boot.js"></script>
 <script src="js/touch.js"></script>
@@ -410,6 +412,10 @@ else{W.addEventListener("load",arm,false);}
 <!-- 静态托管版（GitHub Pages）：玩家个人数据（设置/世界/资源包/AI 配置）导出 / 导入，右下角「💾 玩家数据」 -->
 <script src="js/static_data.js"></script>
 <script src="js/cloudslots.js"></script>
+<script src="js/presence.js"></script>
+<!-- 2.2.0 公屏 / 好友 / 私聊 / 图片表情包；常驻生存服的客户端入口（大厅卡片 / 首次随机传送 + 缓降 / 管理员解锁 / 房主模式） -->
+<script src="js/pubchat.js"></script>
+<script src="js/survival.js"></script>
 <!-- OpusMC 壳层补丁：把游戏里 <a download> 的 blob:/data: 导出交给原生壳落到「下载」目录（WebView 自身不处理 blob 下载） -->
 <script>
 (function () {

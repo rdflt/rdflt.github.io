@@ -38,9 +38,76 @@ function touchHoldUse(st) {
   return !!d && (!!d.food || /^(bow|crossbow|trident|shield|spyglass|milk_bucket|potion|honey_bottle|goat_horn)$/.test(d.key));
 }
 
-// Icons are drawn as vectors (TouchControls.drawIcon): no 9x9 character art any more. The table stays as an (empty)
-// object so that anything still assigning to it does not break.
+// Icons are drawn as vectors (TouchControls.drawIcon) as a fallback; the Bedrock movement / action buttons use
+// Mojang's official touch textures (resource_pack/textures/ui, copied to ui/touch/). No generated art.
 const TOUCH_ICONS = {};
+const TouchArt = {
+  files: {
+    attack: ['attack.png', 'attack_pressed.png'],
+    interact: ['interact.png', 'interact_pressed.png'],
+    jump: ['jump.png', 'jump_pressed.png'],
+    up: ['dpad_up.png', 'dpad_up_pressed.png'],
+    sneak: ['sneak.png', 'sneak_pressed.png'],
+    sneakOn: ['sneak_pressed.png', 'sneak_pressed.png'],
+    down: ['dpad_down.png', 'dpad_down_pressed.png'],
+    sprint: ['sprint.png', 'sprint_pressed.png'],
+    left: ['dpad_left.png', 'dpad_left_pressed.png'],
+    right: ['dpad_right.png', 'dpad_right_pressed.png'],
+    ascend: ['flyingascend.png', 'flyingascend_pressed.png'],
+    descend: ['flyingdescend.png', 'flyingdescend_pressed.png'],
+    water_ascend: ['waterascend.png', 'waterascend_pressed.png'],
+    water_descend: ['waterdescend.png', 'waterdescend_pressed.png'],
+    ai: ['ai.png', 'ai_pressed.png'],
+    chat: ['chat.png', 'chat_pressed.png'],
+    emote: ['emote.png', 'emote_pressed.png'],
+    pause: ['pause.png', 'pause_pressed.png'],
+    view: ['view.png', 'view_pressed.png'],
+    report: ['report.png', 'report_pressed.png'],
+    joy_frame: ['joystick_frame.png', 'joystick_frame.png'],
+    joy_knob: ['joystick_knob.png', 'joystick_knob.png'],
+  },
+  img: {}, gen: 0,
+  preload() {
+    for (const k in this.files) for (let i = 0; i < 2; i++) {
+      const key = k + (i ? '_on' : ''), im = new Image();
+      im.onload = () => { this.gen++; }; im.onerror = () => { this.gen++; };
+      im.src = 'ui/touch/' + this.files[k][i]; this.img[key] = im;
+    }
+  },
+  get(icon, on) {
+    const im = this.img[icon + (on ? '_on' : '')];
+    return im && im.complete && im.naturalWidth ? im : null;
+  },
+};
+TouchArt.preload();
+
+// Bedrock touch control modes (Minecraft Wiki Keybind / Bedrock touch controls):
+//   joystickTap : Joystick & tap to interact (no crosshair, tap / hold the world itself)
+//   dpadTap     : D-pad & tap to interact   (split controls off)
+//   joystickAim : Joystick & aim crosshair (crosshair + attack / interact buttons)
+// touchSplit turns the D-pad mode into the fourth Bedrock mode, Split controls (D-pad + crosshair, tap anywhere to use,
+// hold anywhere to mine). touchModeOf / touchEffectiveMode work on a game or on a settings object.
+const TOUCH_MODE_NAMES = { joystickTap: '摇杆 + 点击互动', dpadTap: '方向键 + 点击互动', joystickAim: '摇杆 + 准星瞄准', dpadAim: '拆分控制（方向键 + 准星）' };
+const TOUCH_MODE_DESC = {
+  joystickTap: '左下摇杆移动，拖动屏幕转视角。轻点/长按屏幕上的方块或生物直接互动，没有准星和攻击/交互按钮。',
+  dpadTap: '左下方向键移动，拖动屏幕转视角。轻点/长按屏幕上的方块或生物直接互动，没有准星和攻击/交互按钮。',
+  joystickAim: '左下摇杆移动，屏幕中心显示准星；用右侧的攻击（剑）和交互（加号）按钮破坏/放置方块，轻点屏幕不互动。',
+  dpadAim: '方向键移动，屏幕中心显示准星；轻点屏幕任意处放置/使用，长按屏幕任意处挖掘（拆分控制）。',
+};
+function touchModeOf(g) {
+  const s = g && g.settings ? g.settings : (g || {});
+  const m = s.touchMode;
+  if (m === 'joystickTap' || m === 'dpadTap' || m === 'joystickAim') return m;
+  return s.touchStick === false ? 'dpadTap' : 'joystickTap';
+}
+function touchEffectiveMode(g) {
+  const m = touchModeOf(g), s = g && g.settings ? g.settings : (g || {});
+  return (m === 'dpadTap' && s.touchSplit) ? 'dpadAim' : m;
+}
+function touchModeAim(g) { const m = touchEffectiveMode(g); return m === 'joystickAim' || m === 'dpadAim'; }
+function touchModeTapPick(g) { const m = touchEffectiveMode(g); return m === 'joystickTap' || m === 'dpadTap'; }
+function touchModeButtons(g) { return touchEffectiveMode(g) === 'joystickAim'; }
+function touchModeStick(g) { const m = touchModeOf(g); return m === 'joystickTap' || m === 'joystickAim'; }
 
 class TouchControls {
   constructor(g) {
@@ -66,10 +133,14 @@ class TouchControls {
   gui(cx, cy) { const r = this.ui.canvas.getBoundingClientRect(), k = this.ui.dpr / this.ui.scale; return [(cx - r.left) * k, (cy - r.top) * k]; }
   reset() {
     const g = this.g;
-    for (const s of this.t.values()) if (s.holding) g.mouseBtn[s.holdBtn] = false;
+    for (const s of this.t.values()) {
+      if (s.holding) g.mouseBtn[s.holdBtn] = false;
+      if (s.kind === 'attack') g.mouseBtn[0] = false;
+      if (s.kind === 'use') g.mouseBtn[2] = false;
+    }
     this.t.clear(); this.pend.length = 0;
     if (g.touchHeld && g.touchHeld.forward) releaseAction(g, 'forward');
-    const mode = g.touchHeld && g.touchHeld.moveMode; // (the movement mode is a choice, not a held key: it survives)
+    const mode = g.touchHeld && g.touchHeld.moveMode; // (legacy movement mode kept harmlessly)
     g.touchHeld = {};
     if (mode) g.touchHeld.moveMode = mode;
   }
@@ -272,43 +343,49 @@ class TouchControls {
 
   // ---- playing ------------------------------------------------------------------------------------------
   metrics() {
-    const ui = this.ui, W = ui.w, H = ui.h, k = ui.dpr / ui.scale, st = this.g.settings;
-    let B = Math.round(50 * touchSizeOf(st) * k);
-    B = Math.max(12, Math.min(B, Math.floor((W / 2 - 97) / 3.3), Math.floor((W / 2 - 117) / 2.4), Math.floor((H - 40) / 3.6)));
+    const ui = this.ui, W = ui.w, H = ui.h, st = this.g.settings;
+    // Bedrock's touch buttons are square (22 x 22 sprites): size them from the screen height so a 16:9 phone gets the
+    // same proportions as Bedrock (about 9.5% of the height, the joystick about 30% across).
+    let B = Math.round(H * 0.095 * touchSizeOf(st));
+    B = Math.max(12, Math.min(B, Math.floor(W * 0.11), Math.floor((H - 40) / 3.6)));
     return { B, m: Math.max(3, Math.round(B * 0.3)), gp: Math.max(1, Math.round(B * 0.06)), W, H };
   }
   layout() {
-    const { B, m, gp, W, H } = this.metrics(), g = this.g, p = g.player, th = g.touchHeld, fly = p.flying || this.editAll;
-    const L = { B, gp, x0: m, y0: H - m - 3 * B };
-    // The NetEase layout (measured on the 600 x 270 screenshots). The joystick itself is hidden by default: the left
-    // half of the screen is the movement zone and the stick is only drawn under the finger (mobile.js).
+    const { B, m, gp, W, H } = this.metrics(), g = this.g, p = g.player, th = g.touchHeld;
+    const fly = !!(p && p.flying), st = g.settings;
+    const mode = touchEffectiveMode(g), stick = touchModeStick(g), aimButtons = touchModeButtons(g);
+    const L = { B, gp, x0: m, y0: H - m - 3 * B, mode, stick, aim: touchModeAim(g), buttons: aimButtons };
     const sq = (x, y, w, h) => ({ x: Math.round(W * x), y: Math.round(H * y), w: Math.round(W * w), h: Math.round(H * h) });
-    // right side: the upper key (jump / fly up) and the lower key (sneak / fly down), same size. (the defaults were too
-    // small to hit on a phone - feedback 2026-12-14: at least 7% x 14% of the screen, roughly square)
-    L.jump = sq(0.85, 0.40, 0.07, 0.14);
-    if (fly) L.ascend = { x: L.jump.x, y: L.jump.y, w: L.jump.w, h: L.jump.h };
-    L.sneak = sq(0.85, 0.72, 0.07, 0.14);
-    if (fly) L.descend = { ...L.sneak };
-    // the green movement-mode key (walk / sprint / sneak): left of the upper key, clear of it (it used to be the
-    // smallest button on the screen - 2.2% x 6% - and the one the players missed most)
-    L.moveMode = sq(0.76, 0.40, 0.065, 0.13);
-    // the left: the two keys (chat, quick chat), one under the other, and, below them, the down-triangle sneak key
-    // of the stick mode
-    L.chat = sq(0.04, 0.17, 0.06, 0.12);
-    L.emote = sq(0.04, 0.325, 0.06, 0.12);
-    L.stickSneak = sq(0.18, 0.68, 0.07, 0.14);
-    // the top: three keys - menu (pause), fold (view), report
-    const tw = Math.round(W * 0.055), thh = Math.round(H * 0.11), tgap = Math.max(1, Math.round(W * 0.004));
-    let tx = Math.round(W * 0.40);
-    L.pause = { x: tx, y: 0, w: tw, h: thh }; tx += tw + tgap;
-    L.view = { x: tx, y: 0, w: tw, h: thh }; tx += tw + tgap;
-    L.report = { x: tx, y: 0, w: tw, h: thh };
+    // right side, Bedrock's two columns: jump / sneak / interact on the outer row, sprint / attack inside them.
+    const xo = Math.max(m, W - m - B), xi = Math.max(0, xo - B - gp);
+    const step = Math.round(B * 2.0);
+    const yj = Math.round(H * 0.14);
+    L.jump = { x: xo, y: yj, w: B, h: B };
+    L.sneak = { x: xo, y: yj + step, w: B, h: B };
+    if (aimButtons) {
+      L.use = { x: xo, y: yj + 2 * step, w: B, h: B };
+      L.attack = { x: xi, y: L.sneak.y + Math.round(step * 0.5), w: B, h: B };
+    }
+    if (stick && st.touchSprintBtn !== false) L.sprint = { x: xi, y: L.jump.y + Math.round(step * 0.5), w: B, h: B };
+    // left: chat and quick chat (above the joystick / D-pad); the AI key sits below them (opusai_entry.js)
+    const lx = m, ly = Math.round(H * 0.17), lg = Math.max(1, gp);
+    L.chat = { x: lx, y: ly, w: B, h: B };
+    L.emote = { x: lx, y: ly + B + lg, w: B, h: B };
+    // top: three keys - menu (pause), fold (view), report; square and centred like Bedrock's top bar
+    const tgap = Math.max(1, Math.round(B * 0.12));
+    let tx = Math.round(W / 2 - (3 * B + 2 * tgap) / 2);
+    L.pause = { x: tx, y: 0, w: B, h: B }; tx += B + tgap;
+    L.view = { x: tx, y: 0, w: B, h: B }; tx += B + tgap;
+    L.report = { x: tx, y: 0, w: B, h: B };
     L.f3 = null;
+    // left movement: D-pad in the D-pad modes (3 x 3 with sneak in the centre, no diagonals); the joystick (mobile.js)
+    // replaces it in the joystick modes
     L.dpad = { x: L.x0, y: L.y0, w: 3 * B, h: 3 * B };
-    const cell = (r, c) => ({ x: L.x0 + c * B + gp, y: L.y0 + r * B + gp, w: B - 2 * gp, h: B - 2 * gp });
-    L.cells = { up: cell(0, 1), left: cell(1, 0), right: cell(1, 2), down: cell(2, 1) };
-    if (th.forward) { L.cells.ul = cell(0, 0); L.cells.ur = cell(0, 2); }
-    if (!p.flying) L.cells.sneak = cell(1, 1);
+    if (!stick) {
+      const cell = (r, c) => ({ x: L.x0 + c * B + gp, y: L.y0 + r * B + gp, w: B - 2 * gp, h: B - 2 * gp });
+      L.cells = { up: cell(0, 1), left: cell(1, 0), right: cell(1, 2), down: cell(2, 1) };
+      if (!fly) L.cells.sneak = cell(1, 1);
+    } else { L.dpad = null; L.cells = {}; L.x0 = L.y0 = -1e4; }
     if (g.mode !== 'spectator') {
       const hx = Math.floor(W / 2 - 91), hy = H - 22;
       L.hotbar = { x: hx, y: hy, w: 182, h: 22 };
@@ -322,14 +399,15 @@ class TouchControls {
     const L = this.L, B = L.dB || L.B, pad = start ? 0 : B * 0.75; // (dB: the D-pad's own cell size, resized - mobile.js)
     if (x < L.x0 - pad || y < L.y0 - pad || x >= L.x0 + 3 * B + pad || y >= L.y0 + 3 * B + pad) return null;
     const c = clamp(Math.floor((x - L.x0) / B), 0, 2), r = clamp(Math.floor((y - L.y0) / B), 0, 2);
-    const id = [['ul', 'up', 'ur'], ['left', 'sneak', 'right'], [null, 'down', null]][r][c];
+    if (r < 0 || r > 2 || c < 0 || c > 2) return null;
+    const id = [[null, 'up', null], ['left', 'sneak', 'right'], [null, 'down', null]][r][c];
+    if (!id) return null;
     if (id === 'sneak') return start && L.cells.sneak ? 'sneak' : null;
-    if ((id === 'ul' || id === 'ur') && start) return null; // the diagonals only appear while moving forward
     return id;
   }
   setDir(c) {
-    const g = this.g, th = g.touchHeld, f = c === 'up' || c === 'ul' || c === 'ur', was = !!th.forward;
-    th.forward = f; th.back = c === 'down'; th.left = c === 'left' || c === 'ul'; th.right = c === 'right' || c === 'ur';
+    const g = this.g, th = g.touchHeld, f = c === 'up', was = !!th.forward;
+    th.forward = f; th.back = c === 'down'; th.left = c === 'left'; th.right = c === 'right';
     if (f && !was) pressAction(g, 'forward'); // double tap forward sprints, like the keyboard
     if (!f && was) { releaseAction(g, 'forward'); th.sprint = false; }
   }
@@ -341,8 +419,10 @@ class TouchControls {
   startPlay(s) {
     const g = this.g, th = g.touchHeld, L = this.layout(), x = s.x, y = s.y;
     s.kind = 'look';
-    for (const id of ['pause', 'view', 'report', 'chat', 'emote', 'moveMode', 'inv']) if (this.hitL(L[id], x, y, 1)) { s.kind = 'button'; s.btn = id; return; }
+    for (const id of ['pause', 'view', 'report', 'chat', 'emote', 'sprint', 'inv']) if (this.hitL(L[id], x, y, 1)) { s.kind = 'button'; s.btn = id; return; }
     if (L.hotbar && this.hitL(L.hotbar, x, y, 0)) { s.kind = 'hotbar'; this.hotbarAt(s); return; }
+    if (L.attack && this.hitL(L.attack, x, y)) { s.kind = 'attack'; this.pressAttack(); return; }
+    if (L.use && this.hitL(L.use, x, y)) { s.kind = 'use'; this.pressUse(); return; }
     if (this.hitL(L.jump, x, y)) { s.kind = 'jump'; th.jump = true; pressAction(g, 'jump'); return; }
     if (this.hitL(L.sneak, x, y)) {
       // flying: the lower key goes down; on the ground it toggles sneaking
@@ -352,6 +432,17 @@ class TouchControls {
     const c = this.dpadCell(x, y, true);
     if (c === 'sneak') { s.kind = 'none'; th.sneak = !th.sneak; return; }
     if (c) { s.kind = 'dpad'; s.cell = c; this.setDir(c); }
+  }
+  pressAttack() {
+    const g = this.g, p = g.player;
+    g.mouseBtn[0] = true; g.mouseClicked0 = true; g.attackCd = Math.min(g.attackCd, 0);
+    if (!g.target && !g.targetEntity && p) p.swing();
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
+  }
+  pressUse() {
+    const g = this.g;
+    g.mouseBtn[2] = true; g.useClicked = true; g.useCd = 0;
+    if (navigator.vibrate) try { navigator.vibrate(8); } catch (e) { }
   }
   movePlay(s, dx, dy) {
     const g = this.g, p = g.player, st = g.settings;
@@ -372,6 +463,8 @@ class TouchControls {
         if (s.holding) g.mouseBtn[s.holdBtn] = false;
         else if (!s.moved && !cancel && performance.now() - s.t0 < 350) this.click(g.targetEntity ? 0 : 2);
         break;
+      case 'attack': if (![...this.t.values()].some(o => o !== s && o.kind === 'attack')) g.mouseBtn[0] = false; break;
+      case 'use': if (![...this.t.values()].some(o => o !== s && o.kind === 'use')) g.mouseBtn[2] = false; break;
       case 'dpad': this.setDir(null); break;
       case 'jump': th.jump = false; break;
       case 'descend': th.down = false; break;
@@ -380,10 +473,11 @@ class TouchControls {
   }
   // a tap: press the attack (0) or use (2) button for one game tick
   click(b) {
+    // a single tap (look-tap interaction): use the one-tick clicked flags, not a held mouseBtn, so the tap places /
+    // attacks exactly once and never leaves the use button stuck down.
     const g = this.g, p = g.player;
-    if (b === 0) { g.mouseBtn[0] = true; g.mouseClicked0 = true; g.attackCd = Math.min(g.attackCd, 0); if (!g.targetEntity && !g.target) p.swing(); }
-    else { g.mouseBtn[2] = true; g.useCd = 0; }
-    this.pend.push({ b, tick: g.tickCount });
+    if (b === 0) { g.mouseClicked0 = true; g.attackCd = Math.min(g.attackCd, 0); if (!g.targetEntity && !g.target) p.swing(); }
+    else { g.useClicked = true; g.useCd = 0; }
   }
   button(id) {
     const g = this.g;
@@ -395,13 +489,18 @@ class TouchControls {
       case 'emote': g.ui.open(new QuickChatScreen(g)); break;
       case 'f3': g.ui.debug = !g.ui.debug; if (typeof PerfMon !== 'undefined') PerfMon.gpuOn = g.ui.debug; break;
       case 'report': g.reportIssue && g.reportIssue(); break;
-      // the movement-mode button: walk -> sprint -> sneak -> walk, and it stays until pressed again
+      // Bedrock's sprint button: tap to toggle sprint on / off (it stays lit while on)
+      case 'sprint': {
+        const th = g.touchHeld; th.sprint = !th.sprint;
+        if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) { }
+        break;
+      }
+      // legacy movement-mode button (kept for old layouts)
       case 'moveMode': {
         const th = g.touchHeld, order = ['walk', 'sprint', 'sneak'];
         th.moveMode = order[(order.indexOf(th.moveMode || 'walk') + 1) % 3];
         if (th.moveMode !== 'sneak') th.sneak = false;
         if (th.moveMode !== 'sprint') th.sprint = false;
-        if (navigator.vibrate) try { navigator.vibrate(10); } catch (e) { }
         break;
       }
     }
@@ -416,6 +515,13 @@ class TouchControls {
     if (!p) return;
     if (p.flying && th.sneak) th.sneak = false;
     for (const s of this.t.values()) {
+      if (s.kind === 'attack' && this.playing() && g.mode !== 'spectator') {
+        g.mouseBtn[0] = true;
+        // holding the attack button at a mob keeps attacking, at the weapon's full charge (Bedrock's held attack)
+        if (g.targetEntity && g.attackCd <= 0 && (!g.attackStrength || g.attackStrength(0) >= 0.95)) g.mouseClicked0 = true;
+      } else if (s.kind === 'use' && this.playing() && g.mode !== 'spectator') {
+        g.mouseBtn[2] = true;
+      }
       if (s.kind === 'look' && !s.moved && !s.holding && now - s.t0 >= 300 && this.playing() && g.mode !== 'spectator') {
         // hold: mine (attack) — or keep using a held-use item like food or a bow
         s.holding = true;
@@ -466,7 +572,13 @@ class TouchControls {
     if (text) { Font.center(c, text, x + w / 2, Math.round(y + (h - 8) / 2), 'rgba(40,40,40,0.95)'); return; }
     this.drawIcon(c, icon, x + w / 2, y + h / 2, Math.min(w, h), on);
   }
-  btnRaw(c, x, y, w, h, icon, on, text) { this.funcBtnRaw(c, x, y, w, h, icon, on, text); }
+  btnRaw(c, x, y, w, h, icon, on, text) {
+    if (!text) {
+      const im = TouchArt.get(icon, on);
+      if (im) { const sm = c.imageSmoothingEnabled; c.imageSmoothingEnabled = false; c.drawImage(im, x, y, w, h); c.imageSmoothingEnabled = sm; return; }
+    }
+    this.funcBtnRaw(c, x, y, w, h, icon, on, text);
+  }
   // a dark grey, solid geometric icon centred on (cx, cy), s = the key's size
   drawIcon(c, name, cx, cy, s, on, col) {
     const q = s * 0.2, ink = col || (on ? 'rgba(20,20,20,0.95)' : 'rgba(40,40,40,0.9)');
@@ -579,7 +691,7 @@ class TouchControls {
     this.update(performance.now());
     if (!this.on()) return;
     // (the buttons' pictures: kept while nothing they depend on changed - the cap of 64 lets go of the rest meanwhile)
-    const sig = ui.canvas.width + 'x' + ui.canvas.height + 'x' + ui.scale + 'x' + (st.touchOpacity ?? 0.7) + 'x' + (st.touchSize ?? '');
+    const sig = ui.canvas.width + 'x' + ui.canvas.height + 'x' + ui.scale + 'x' + (st.touchOpacity ?? 0.7) + 'x' + (st.touchSize ?? '') + 'x' + TouchArt.gen;
     if (this.spr && (this.sprSig !== sig || this.sprScale !== st.touchScale)) this.spr.clear();
     this.sprSig = sig; this.sprScale = st.touchScale;
     if (ui.h > ui.w) {
@@ -594,16 +706,18 @@ class TouchControls {
     c.save();
     c.globalAlpha = g.settings.touchOpacity ?? 0.7;
     // (the D-pad's own keys, only with the D-pad option; in the stick mode the left side is drawn by mobile.js)
-    for (const id in L.cells) this.btn(c, L.cells[id], id === 'sneak' ? (th.sneak ? 'sneakOn' : 'sneak') : id, id === 'sneak' ? !!th.sneak : active.has(id));
-    // the right side: the upper key (jump / fly up) and the lower key (sneak / fly down)
-    this.btn(c, L.jump, p.flying ? 'ascend' : 'jump', !!th.jump);
-    this.btn(c, L.sneak, p.flying ? 'descend' : 'sneak', p.flying ? !!th.down : !!th.sneak);
-    // the small green movement-mode key: lit while it locks sprint or sneak
-    const mm = th.moveMode || 'walk';
-    this.modeBtn(c, L.moveMode, mm, mm !== 'walk' || active.has('moveMode'));
+    for (const id in L.cells) this.btn(c, L.cells[id], id, id === 'sneak' ? (!!th.sneak || active.has(id)) : active.has(id));
+    // the right side: Bedrock's outer column (jump/fly up, sneak/fly down, interact) and inner column (sprint, attack)
+    const upKey = p.flying ? (p.inWater ? 'water_ascend' : 'ascend') : 'jump';
+    const dnKey = p.flying ? (p.inWater ? 'water_descend' : 'descend') : 'sneak';
+    this.btn(c, L.jump, upKey, !!th.jump);
+    this.btn(c, L.sneak, dnKey, p.flying ? !!th.down : !!th.sneak);
+    if (L.sprint) this.btn(c, L.sprint, 'sprint', !!(th.sprint || active.has('sprint')));
+    if (L.attack) this.btn(c, L.attack, 'attack', active.has('attack'));
+    if (L.use) this.btn(c, L.use, 'interact', active.has('use'));
     // the top three keys: menu, fold (view), report; the two small keys on the left: chat, quick chat
     this.btn(c, L.pause, 'pause', active.has('pause'));
-    this.btn(c, L.view, 'fold', active.has('view'));
+    this.btn(c, L.view, 'view', active.has('view'));
     this.btn(c, L.report, 'report', active.has('report'));
     this.btn(c, L.chat, 'chat', active.has('chat'));
     this.btn(c, L.emote, 'emote', active.has('emote'));
@@ -628,6 +742,16 @@ function bindTouch(g) {
   // choice it was, once
   if (g.settings.touch === false && !g.settings.touchMig && g.settings.onboarded) { delete g.settings.touch; g.settings.touchPick = 'pc'; }
   if (!g.settings.touchMig) { g.settings.touchMig = 1; g.saveSettings(); }
+  // Bedrock control mode: an old install with no touchMode keeps its D-pad / joystick choice; everyone else starts
+  // on Bedrock's default Joystick & tap to interact (no crosshair). The four modes are switchable in 触控设置.
+  // 2.3.0 forced the old default joystickAim (crosshair always on); migrate that one-time default back to tap once.
+  if (!g.settings.touchModeMig2) {
+    if (!g.settings.touchMode) g.settings.touchMode = g.settings.touchStick === false ? 'dpadTap' : 'joystickTap';
+    else if (g.settings.touchMode === 'joystickAim') g.settings.touchMode = 'joystickTap';
+    g.settings.touchModeMig2 = 1;
+    g.settings.touchStick = g.settings.touchMode !== 'dpadTap';
+    g.saveSettings();
+  }
   if (TouchDevice.defaultOn) {
     if (saved.renderDist === undefined) g.settings.renderDist = 6;
     if (saved.autoJump === undefined) g.settings.autoJump = true;

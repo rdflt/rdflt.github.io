@@ -8,7 +8,7 @@
 (() => {
   // 配对服务器设置：留空就走官方 PeerJS；填 wss:// 地址就走自建 PeerServer。
   // 只影响 WebRTC 握手，世界数据仍然是两端直传，不经过服务器。
-  const PEER_STORE = 'guimc_peer_server';
+  const PEER_STORE = 'opusmc_peer_server';
   const PeerServerConfig = {
     normalize(raw) {
       let s = String(raw || '').trim();
@@ -74,7 +74,7 @@
           port: Number(u.port) || (secure ? 443 : 80),
           path: u.pathname && u.pathname !== '/' ? u.pathname.replace(/\/+$/, '') : '/',
           secure,
-          key: u.searchParams.get('key') || 'guimc',
+          key: u.searchParams.get('key') || 'opusmc',
         });
       } catch (e) { return base; }
     },
@@ -85,7 +85,7 @@
   // 本机配对服务都靠它；以前 AndroidBridge 恒 undefined，这些入口在真机上全部静默消失）。
   function androidLan() {
     try {
-      if (!window.GUIMC_ANDROID) return null;
+      if (!window.OPUSMC_ANDROID) return null;
       const B = window.AndroidBridge || window.NativeBridge;
       if (!B) return null;
       if (typeof B.lanInfo === 'function') { const j = JSON.parse(B.lanInfo() || '{}'); return j && j.running ? j : null; }
@@ -96,7 +96,7 @@
     } catch (e) { return null; }
   }
   const peerCode = (code) => String(code || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
-  const hostId = (code) => 'guimc-lr-' + peerCode(code);
+  const hostId = (code) => 'opusmc-lr-' + peerCode(code);
   const friendly = (e) => {
     const t = e && e.type;
     if (t === 'unavailable-id') return '这个邀请码已经被占用，换一个再开';
@@ -215,7 +215,7 @@
       let peer;
       // 给客人一个临时 ID：PeerJS 在 id=null 时会额外请求服务器的 /id 接口，
       // 自建/局域网配对服务不提供这个接口，直接用显式临时 ID 最稳。
-      const guestId = 'guimc-guest-' + Math.random().toString(36).slice(2, 8);
+      const guestId = 'opusmc-guest-' + Math.random().toString(36).slice(2, 8);
       try { peer = new Peer(guestId, PeerServerConfig.options()); } catch (e) { reject(e); return; }
       this.peer = peer;
       let conn = null, timer = null;
@@ -361,7 +361,7 @@
           try { peer && peer.destroy(); } catch (e) { }
           err ? reject(err) : resolve();
         };
-        try { peer = new Peer('guimc-probe-' + Math.random().toString(36).slice(2, 8), PeerServerConfig.options()); }
+        try { peer = new Peer('opusmc-probe-' + Math.random().toString(36).slice(2, 8), PeerServerConfig.options()); }
         catch (e) { reject(e); return; }
         peer.on('open', () => finish());
         peer.on('error', (e) => finish(new Error(PeerServerFriendly(e))));
@@ -371,7 +371,7 @@
     drawExtra(ui) {
       const c = ui.ctx, cx = ui.w / 2;
       Font.center(c, '只换配对服务器；世界数据仍是两端直传，不经过服务器', cx, 126, '#A0A0A0');
-      Font.center(c, '自建服务器一般是 wss://域名:8443/guimc，不是网页地址', cx, 138, '#A0A0A0');
+      Font.center(c, '自建服务器一般是 wss://域名:8443/opusmc，不是网页地址', cx, 138, '#A0A0A0');
       const lan = androidLan();
       if (lan) {
         Font.center(c, fitText('APK 内置：房主点「用本机内置服务」；朋友填 ws://' + lan.ip + ':' + lan.port, ui.w - 8), cx, 152, '#80FF80');

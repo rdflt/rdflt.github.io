@@ -82,6 +82,24 @@
         } else if (m.type === 'locate') {
           await SG.ready;
           post({ type: 'locate', id: m.id, r: SG.locate(genFor(m.dim || 'overworld'), m.name, m.cx, m.cz) });
+        } else if (m.type === 'locate_biome') {
+          // /locate biome：以 32 格为一步，一圈一圈找最近的同群系列（第一圈找到即停）
+          await SG.ready;
+          const G = genFor(m.dim || 'overworld'), want = String(m.name || '').toLowerCase();
+          const x0 = Number.isFinite(m.x) ? Math.floor(m.x) : 0, z0 = Number.isFinite(m.z) ? Math.floor(m.z) : 0;
+          let best = null; const STEP = 32;
+          for (let r = 0; r <= 64 && !best; r++) {
+            for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+              if (Math.max(Math.abs(i), Math.abs(j)) !== r) continue;
+              const wx = x0 + i * STEP, wz = z0 + j * STEP;
+              let b = '';
+              try { b = String(G.biomeAt(wx, 64, wz)).replace(/^minecraft:/i, '').toLowerCase(); } catch (e) { continue; }
+              if (b !== want) continue;
+              const d = Math.round(Math.hypot(wx - x0, wz - z0));
+              if (!best || d < best.d) best = { name: b, x: wx, y: 64, z: wz, d };
+            }
+          }
+          post({ type: 'locate', id: m.id, r: best });
         } else if (m.type === 'biomes') {
           // vanilla's 3D biomes (one per 4 x 4 x 4 cell, indices into biome_order) of some chunks, for turning a save
           // into a vanilla world (export.js)

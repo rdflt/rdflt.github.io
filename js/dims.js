@@ -19,6 +19,7 @@ Game.prototype.makeWorld = function (dim) {
   w.flat = dim === 'overworld' && !!(this.worldMeta && this.worldMeta.flat);
   if (w.flat) w.flatTop = this.worldMeta.flatClassic ? 3 : 60; // (the grass layer's height)
   w.structures = !this.worldMeta || this.worldMeta.structures !== false;
+  w.antiXray = !!(window.OpusAntiXrayActive && window.OpusAntiXrayActive(this));
   if (dim === 'end') w.oldPodium = !!(this.worldMeta && this.worldMeta.end && !this.worldMeta.end.podium2);
   return w;
 };

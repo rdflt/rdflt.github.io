@@ -1,26 +1,24 @@
 'use strict';
 // ---------------------------------------------------------------------------
 // 本地存档文件（网页版自制格式，离线可用）：
-//   EditWorldScreen 的「进行备份」把这个世界导出成一个 .opusmc 文件（旧版备份是 .guimc，两者都能读）；
+//   EditWorldScreen 的「进行备份」把这个世界导出成一个 .opusmc 文件；
 //   CreateWorldScreen「游戏」页的「导入备份存档」把它读回来，变成一个普通的新世界。
 //
 // 格式（体积优先）：
-//   [0..3]  魔数：新版 'OSV1'，旧版 'GSV1'（两种都接受）
+//   [0..3]  魔数：'OSV1'
 //   [4]     标志位：1 = 后面的负载是 gzip
 //   [5..]   负载 = UTF-8 JSON：
-//             { magic:'OPUSMC-SAVE'（旧备份是 'GUIMC-SAVE'，两种都接受）, v:1, at, meta:<世界记录>,
+//             { magic:'OPUSMC-SAVE', v:1, at, meta:<世界记录>,
 //               chunks:{ overworld:[…], nether:[…], end:[…] } }
 //           每个区块 { x, z, b, m, w? }，b/m/w 是存进 IndexedDB 的 RLE 数组的 base64
 //   区块只导出「已经生成并保存过」的那些：没去过的地形下次按种子重新生成，所以文件能很小。
 // ---------------------------------------------------------------------------
 const SaveShare = (() => {
-  // 文件头：新写出的用 'OSV1'，旧备份是 'GSV1'。读取时两种都认。
-  const HEAD = [0x4F, 0x53, 0x56, 0x31]; // 'OSV1'（新版）
-  const HEAD_OLD = [0x47, 0x53, 0x56, 0x31]; // 'GSV1'（旧版备份）
-  const MAGIC = 'OPUSMC-SAVE', MAGIC_OLD = 'GUIMC-SAVE';
-  const okMagic = (m) => m === MAGIC || m === MAGIC_OLD;
-  const okHead = (b) => (b[0] === HEAD[0] && b[1] === HEAD[1] && b[2] === HEAD[2] && b[3] === HEAD[3])
-    || (b[0] === HEAD_OLD[0] && b[1] === HEAD_OLD[1] && b[2] === HEAD_OLD[2] && b[3] === HEAD_OLD[3]);
+  // 文件头：只用 'OSV1'。
+  const HEAD = [0x4F, 0x53, 0x56, 0x31]; // 'OSV1'
+  const MAGIC = 'OPUSMC-SAVE';
+  const okMagic = (m) => m === MAGIC;
+  const okHead = (b) => b[0] === HEAD[0] && b[1] === HEAD[1] && b[2] === HEAD[2] && b[3] === HEAD[3];
   const DIMS = [['overworld', ''], ['nether', '~nether'], ['end', '~end']];
 
   // ---- base64 <-> 数组 ----
@@ -174,7 +172,7 @@ const SaveShare = (() => {
   // ---- 读文件 / 读内存字节（导入备份、云存档下载共用） ----
   async function readBytes(raw) {
     const buf = raw instanceof Uint8Array ? raw : new Uint8Array(raw);
-    if (buf.length < 6 || !okHead(buf)) throw new Error('这不是 OpusMC 的存档文件（.opusmc / .guimc）');
+    if (buf.length < 6 || !okHead(buf)) throw new Error('这不是 OpusMC 的存档文件（.opusmc）');
     const flag = buf[4];
     let body = buf.subarray(5);
     if (flag & 1) {

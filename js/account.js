@@ -27,10 +27,28 @@ const Account = {
   load() {
     try { const s = JSON.parse(localStorage.getItem('mcjs-account') || '{}'); this.token = s.token || ''; this.data = s.account || null; this.offline = !!s.offline; this.bili = s.bili; } catch (e) { }
   },
-  save() { try { localStorage.setItem('mcjs-account', JSON.stringify({ token: this.token, account: this.data, offline: this.offline, bili: this.bili })); } catch (e) { } },
+  save() {
+    const raw = JSON.stringify({ token: this.token, account: this.data, offline: this.offline, bili: this.bili });
+    try { localStorage.setItem('mcjs-account', raw); }
+    catch (e) {
+      // storage quota full (resource packs, screenshots/caches): drop only rebuildable caches and retry once
+      try {
+        const drop = [];
+        for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && /^(mcjs-scene-|mcjs-skin-|mcjs-news$|mcjs-checkin$|mcjs-live$)/.test(k)) drop.push(k); }
+        for (const k of drop) localStorage.removeItem(k);
+        localStorage.setItem('mcjs-account', raw);
+      } catch (e2) { }
+    }
+  },
   get loggedIn() { return !!(this.token && this.data); },
   get name() { return this.data ? this.data.name : ''; },
   device() { const u = navigator.userAgent; return (/Android/.test(u) ? 'Android' : /iPhone|iPad/.test(u) ? 'iOS' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : '其他') + ' · ' + (/BiliApp/i.test(u) ? 'B站App' : /Edg\//.test(u) ? 'Edge' : /Chrome/.test(u) ? 'Chrome' : /Safari/.test(u) ? 'Safari' : /Firefox/.test(u) ? 'Firefox' : '浏览器'); },
+  async _sessionValid() {
+    try {
+      const f = await fetch(RoomService.base() + '/api/account/me', { method: 'POST', body: JSON.stringify({ _t: this.token }) });
+      return f.status !== 401;
+    } catch (e) { return true; }
+  },
   async api(path, body) {
     if (!RoomService.base()) throw new Error('还没有配置游戏服务器地址');
     let r;
@@ -51,7 +69,11 @@ const Account = {
       }
     }
     let j; try { j = JSON.parse(r.text); } catch (e) { j = { error: '游戏正在更新中…请稍后' }; }
-    if (r.status === 401 && this.token) { this.token = ''; this.data = null; this.save(); }
+    if (r.status === 401 && this.token) {
+      // A single refused request (a wrong password, an endpoint the server doesn't allow, a flaky proxy) must not
+      // throw away a still-valid login: confirm with /api/account/me before clearing the saved token.
+      if (path === '/api/account/me' || !(await this._sessionValid())) { this.token = ''; this.data = null; this.save(); }
+    }
     if (!r.ok || j.error) throw Object.assign(new Error(j.error || 'HTTP ' + r.status), { status: r.status, body: j });
     return j;
   },
@@ -296,7 +318,7 @@ class LoginScreen extends MenuScreen {
   }
   drawExtra(ui) {
     const c = ui.ctx, cx = ui.w / 2, y = Math.max(70, Math.floor(ui.h / 2 - 40));
-    const lines = ['登录后可以：联机、换皮肤和披风、服务器 AI', '存档保存在这台设备的浏览器里，换设备请用「玩家数据」导出 / 导入'];
+    const lines = ['登录后可以：联机、换皮肤和披风、免费 AI', '存档保存在这台设备的浏览器里，换设备请用「玩家数据」导出 / 导入'];
     lines.forEach((t, i) => Font.center(c, fitText(t, ui.w - 8), cx, y - 34 + i * 11, i ? '#A0A0A0' : '#FFFFFF'));
     if (this.inToy === false) Font.center(c, fitText(this.mobileOutside ? '手机浏览器里不能用 B站登录：可以用识别码，或者在 B站 App 里打开' : '不在 B站 Toy 页面里：可以用识别码登录', ui.w - 8), cx, y - 12, '#FFD24A');
     if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, y + 96, this.noteColor);

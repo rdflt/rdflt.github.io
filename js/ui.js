@@ -481,8 +481,9 @@ class UI {
     }
   }
 
-  // The NetEase touch UI has no crosshair: the layer is cleared and nothing is drawn (the constructor still makes the
-  // canvas, so that nothing else has to change)
+  // Vanilla's 15 x 15 crosshair, inverted by mix-blend-mode: difference. Shown on desktop / mouse controls and in
+  // Bedrock's aim-crosshair modes (Joystick & aim crosshair, Split controls); hidden in the tap-to-interact modes
+  // (no crosshair there), in menus, on death and in spectator mode.
   drawCrosshair() {
     const cv = this.cross, c = this.crossCtx;
     if (!cv || !c) return;
@@ -492,7 +493,19 @@ class UI {
     }
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.clearRect(0, 0, cv.width, cv.height);
-    if (cv.style.display !== 'none') cv.style.display = 'none';
+    const g = this.game;
+    let show = false;
+    if (g && g.state === 'play' && !this.hideHud && !this.screen && g.mode !== 'spectator' && g.player && !(g.player.deathTime > 0)) {
+      if (typeof touchOn === 'function' && touchOn(g)) show = typeof touchModeAim === 'function' && touchModeAim(g);
+      else show = true;
+    }
+    if (!show) { if (cv.style.display !== 'none') cv.style.display = 'none'; return; }
+    if (cv.style.display !== 'block') cv.style.display = 'block';
+    const dpr = this.dpr || 1, cx = Math.floor(cv.width / 2), cy = Math.floor(cv.height / 2);
+    const l = Math.max(4, Math.round(7 * dpr)), t = Math.max(1, Math.round(dpr));
+    c.fillStyle = '#FFFFFF';
+    c.fillRect(cx - l, cy - Math.floor(t / 2), 2 * l + 1, t);
+    c.fillRect(cx - Math.floor(t / 2), cy - l, t, 2 * l + 1);
   }
 
   // ---- HUD ---------------------------------------------------------------------------
@@ -501,7 +514,6 @@ class UI {
     this.drawCrosshair();
     if (this.hideHud) return;
     drawEffectIcons(this, p);
-    // (no crosshair, so no attack cool-down indicator at the centre either)
     const hx = Math.floor(W / 2 - 91), hy = H - 22;
     if (g.mode === 'spectator') return;
     this.sprite('hotbar', hx, hy);

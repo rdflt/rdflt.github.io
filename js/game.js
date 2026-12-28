@@ -66,6 +66,13 @@ class Game {
   saveSettings() { try { localStorage.setItem('mcjs-settings', JSON.stringify(this.settings)); } catch (e) { } }
 
   async init() {
+    // 2.3.0 常驻无头房主：不创建 WebGL / 不画任何东西，只跑世界逻辑；渲染距离固定 4
+    const headless = this.headlessHost = !!window.OPUSMC_SURVIVAL_HOST;
+    if (headless) {
+      this.settings.preset = 'custom'; this.settings.renderDist = 4; this.settings.resScale = 1;
+      this.settings.graphics = 'fast'; this.settings.shaders = 0; this.settings.clouds = false;
+      this.settings.dynRes = false; this.settings.volume = 0; this.settings.vsync = false;
+    }
     // the loading bar (index.html) says which step it is and gets a frame to show it before each long one (11-10: on a
     // phone the start-up is seconds, and the bar stood still all through it); a hidden page has no frames: 100 ms
     const step = (s) => new Promise((res) => {
@@ -75,17 +82,19 @@ class Game {
     });
     self.BOOT_STEP = '正在准备贴图';
     this.canvas = document.getElementById('gl');
-    this.renderer = new Renderer(this.canvas);
+    this.renderer = headless && window.HeadlessRenderer ? new window.HeadlessRenderer(this.canvas) : new Renderer(this.canvas);
     this.renderer.resScale = this.settings.resScale;
     await this.renderer.init();
-    Font.init(this.renderer.images.font);
+    if (!headless) Font.init(this.renderer.images.font);
     // the world generator's threads started now: their scripts load while the page builds its icons and the title
     // (11-10: started with the title world, after all that - a world opened right after a reload, a world with mods,
     // waited for them); the title's or the world's seed is given them after (GenPool.reseed)
     if (typeof GenPool === 'function' && !this.genPool) { try { this.genSetup(window.PANORAMA ? PANORAMA.seed : 0); } catch (e) { } }
-    await step('正在生成物品图标');
-    this.renderer.buildIcons();
-    await step('正在生成标题画面');
+    if (!headless) {
+      await step('正在生成物品图标');
+      this.renderer.buildIcons();
+      await step('正在生成标题画面');
+    }
     this.ui = new UI(this, document.getElementById('ui'));
     this.particles = new Particles(this);
     initPresets(this, this.hadSettings);
@@ -107,6 +116,13 @@ class Game {
     // (with the phone stage up - mobile.js Stage - its own listener resizes, once a frame; this one made each resize
     // event two, and an on-screen keyboard sends a run of them)
     window.addEventListener('resize', () => { if (!(typeof Stage !== 'undefined' && Stage.el)) this.resize(); });
+    if (headless) {
+      // 无头房主：不建标题世界、不注册输入/音频，直接起 20 TPS 逻辑循环；常驻服启动器会马上载入/建立生存世界
+      this.state = 'title';
+      this.startHeadlessLoop();
+      setTimeout(() => { try { if (typeof window.OpusSurvivalHostBoot === 'function') window.OpusSurvivalHostBoot(); } catch (e) { } }, 60);
+      return;
+    }
     bindInput(this);
     Sound.loadPack();
     this.startTitle();
@@ -142,6 +158,23 @@ class Game {
     });
     this.pacer.start();
   }
+  // 2.3.0 常驻房主专用：固定 50 ms 一步（20 TPS），不渲染、不帧率循环；每步只做区块生成/存档与游戏 tick
+  startHeadlessLoop() {
+    if (this._headlessTimer) return;
+    let last = performance.now(), acc = 0;
+    const step = () => {
+      const now = performance.now();
+      let dt = now - last; last = now;
+      if (!(dt >= 0)) dt = 0; if (dt > 250) dt = 250;
+      acc += dt;
+      try { this.frame(dt, now); } catch (e) { this.reportError('frame', e, true); }
+      let n = 0;
+      while (acc >= 50 && n < 4) { try { this.tick(); } catch (e) { this.reportError('tick', e, true); } acc -= 50; n++; }
+      if (n === 4) acc = 0;
+      this._headlessTimer = setTimeout(step, 50);
+    };
+    this._headlessTimer = setTimeout(step, 50);
+  }
   showError(e) { this.reportError('', e); }
   // an error the game stepped over: kept in a log (the performance report, F3 + L, lists it) and shown again
   // every 15 s while it keeps happening, so a problem that recurs is not silent after its first time
@@ -161,8 +194,9 @@ class Game {
   guard(what, fn) { try { return fn(); } catch (e) { this.reportError(what, e, true); } }
   applySettings() {
     const s = this.settings;
+    if (this.headlessHost || (window.OpusOfficialSurvivalLocked && window.OpusOfficialSurvivalLocked(this))) s.renderDist = 4;
     this.renderer.renderDist = s.renderDist; this.renderer.gamma = s.gamma; this.renderer.showClouds = s.clouds;
-    Sound.setVolume(s.volume);
+    if (!this.headlessHost) Sound.setVolume(s.volume);
     const rs = s.resScale * DynRes.scale;
     // (only the 3D canvas changes size: the interface's canvas was laid out again too, every dynamic-resolution step -
     // the HUD blinked)
@@ -173,6 +207,7 @@ class Game {
   // counts them, for the frames that draw no world and leave its last picture up (render: frozen, halfWorld) - a canvas
   // resized and back between two frames is cleared too, its size alone doesn't tell
   sizeCanvas() {
+    if (this.headlessHost) return;
     const c = this.renderer.canvas, w = c.width, h = c.height;
     this.renderer.resize();
     if (c.width !== w || c.height !== h) this.canvasGen = (this.canvasGen || 0) + 1;
@@ -187,6 +222,7 @@ class Game {
     this.world = new World(seed32(seed));
     if (gen2) { this.world.gen2 = true; this.world.minY = MIN_Y; this.world.seedStr = String(seed); this.genSetup(seed); }
     this.world.grassMap = this.renderer.grassMap; this.world.foliageMap = this.renderer.foliageMap;
+    this.world.antiXray = !!(window.OpusAntiXrayActive && window.OpusAntiXrayActive(this));
     this.world.listener = this;
     this.entities = []; this.blockEntities = new Map(); this.particles.list = [];
     this.genQueue = []; this.meshQueue = [];
@@ -432,6 +468,8 @@ class Game {
       gen++;
     }
     if (this.meshResQ && this.meshResQ.length) this.applyMeshResults(t0, budgetMs);
+    // 常驻无头房主：只生成/运行区块，不生成任何网格（固定 4 区块视野，主机位置不动，不需要卸载）
+    if (this.headlessHost) { this.meshPending = 0; return; }
     // meshing: dirty chunks whose neighbours exist
     const cand = [];
     for (const ch of w.chunks.values()) {
@@ -518,6 +556,7 @@ class Game {
   }
   // mesh in the chunk worker: each section request carries a version, and only the latest one is kept
   meshChunkAsync(ch) {
+    if (this.headlessHost) { ch.dirty = 0; return; }
     const w = this.world, r = this.renderer, cw = this.chunkWorker, mv = this.meshVer || (this.meshVer = new Map());
     for (let sy = 0; sy < SECTIONS; sy++) {
       if (!(ch.dirty & (1 << sy))) continue;
@@ -552,6 +591,7 @@ class Game {
     q.splice(0, i);
   }
   meshChunk(ch) {
+    if (this.headlessHost) { ch.dirty = 0; return; }
     const w = this.world;
     for (let sy = 0; sy < SECTIONS; sy++) {
       if (!(ch.dirty & (1 << sy))) continue;
@@ -606,8 +646,11 @@ class Game {
   finishChunk(ch, saved) {
     const w = this.world, cx = ch.cx, cz = ch.cz;
     w.chunks.set(ckey(cx, cz), ch);
-    ch.dirty = ALL_SECTIONS;
-    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const n = w.getChunk(cx + a, cz + b); if (n && n !== ch) n.dirty |= ALL_SECTIONS; }
+    if (this.headlessHost) ch.dirty = 0;
+    else {
+      ch.dirty = ALL_SECTIONS;
+      for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const n = w.getChunk(cx + a, cz + b); if (n && n !== ch) n.dirty |= ALL_SECTIONS; }
+    }
     // (a failure in either still leaves the chunk in the world and on its way to being drawn)
     if (saved && !this.net && typeof RS !== 'undefined') this.guard('redstone ' + cx + ',' + cz, () => RS.settleChunk(this, ch));
     this.guard('light ' + cx + ',' + cz, () => w.initLight(ch));
@@ -660,6 +703,7 @@ class Game {
   frame(dt, now) {
     if (!this.world) return;
     if (this.state === 'title') {
+      if (this.headlessHost) return; // 无头房主：启动前没有标题世界，等生存服启动器载入/建立世界
       // (under a blurred menu the scene is frozen - render: it turns on, and the panorama fades, from where it stopped)
       if (!this.titleFrozen) { this.titleYaw = (this.titleYaw || 0) + dt * 0.00004; this.updatePanorama(dt); }
       this.updateChunks(this.chunkBudget());
@@ -698,15 +742,17 @@ class Game {
         }
         // (warm the pack's player preview and the item icons behind the loading screen: their first build was
         //  paid on the first opening of the pack, and read as a freeze - feedback 11-29)
-        try {
-          if (this.renderer && this.renderer.warmPlayerPreview) this.renderer.warmPlayerPreview(this, this.ui);
-          if (this.ui && this.ui.warmItemIcons) this.ui.warmItemIcons();
-        } catch (e) { }
+        if (!this.headlessHost) {
+          try {
+            if (this.renderer && this.renderer.warmPlayerPreview) this.renderer.warmPlayerPreview(this, this.ui);
+            if (this.ui && this.ui.warmItemIcons) this.ui.warmItemIcons();
+          } catch (e) { }
+        }
         this.state = 'play';
         this.ui.close();
-        if (!this.net && p.deathTime > 0 && p.health <= 0) this.ui.open(new DeathScreen(this)); // (saved dead: see load)
+        if (!this.headlessHost && !this.net && p.deathTime > 0 && p.health <= 0) this.ui.open(new DeathScreen(this)); // (saved dead: see load)
         // a new world (or dimension) starts at full resolution, whatever the last one had come down to
-        if (typeof DynRes !== 'undefined') DynRes.reset(this);
+        if (!this.headlessHost && typeof DynRes !== 'undefined') DynRes.reset(this);
         // the room service's sponsor line, held on the chat's bottom row from the moment the world shows
         if (this.pendingPin) { const q = this.pendingPin; this.pendingPin = null; this.ui.pinMessage(q.text, q.ms); }
         if (this.welcome) { this.welcome = false; this.ui.message(`欢迎来到 ${this.worldMeta.name}！` + (touchOn(this) ? '点右上角的暂停 → 游戏说明 查看触屏操作。' : '按 H 查看操作说明。'), '#FFFF55'); }
@@ -714,7 +760,7 @@ class Game {
         // opened as a file: no background threads, so world generation runs here and stutters
         if (location.protocol === 'file:' && !this.fileHint) { this.fileHint = true; this.ui.message('当前是直接打开 index.html 的方式，浏览器不允许后台线程，地形生成会让游戏很卡。请双击“启动游戏.bat”启动（会自动开本地服务器）。', '#FF5555'); }
         this.lastSave = now;
-        Sound.init();
+        if (!this.headlessHost) Sound.init();
         // 1.7.8：从「服务器大厅 → 创建房间」过来选存档的，进入世界后自动打开开房页（存档仍在本机）。
         // 新建带模组的世界时页面会先刷新一次（Mods.reloadWith），待办存在 sessionStorage 里一起带过来。
         const _hostPend = !!this.pendingHostRoom || !!(window.HostRoomPending && window.HostRoomPending.get());
@@ -834,7 +880,7 @@ class Game {
     // (every monster, as vanilla's peaceful: some count as monsters by their spawn category only - they stayed and attacked)
     if (this.difficulty === 0) for (const e of this.entities) if (e instanceof Mob && (e.T.hostile || e.T.cat === 'monster')) e.dead = true;
     this.entities = this.entities.filter(e => !e.dead);
-    this.guard('particles', () => this.particles.tick());
+    if (!this.headlessHost) this.guard('particles', () => this.particles.tick());
     this.guard('scheduled ticks', () => this.world.tickScheduled());
     this.guard('random ticks', () => this.world.randomTick(Math.floor(p.pos[0]), Math.floor(p.pos[2]), this.rng || (this.rng = RNG(12345))));
     this.guard('furnaces', () => this.tickFurnaces());
@@ -869,8 +915,9 @@ class Game {
     this.ambientParticles();
     this.markerParticles();
     this.bubbleColumnFx();
-    this.guard('ambient sounds', () => this.ambientSounds());
+    if (!this.headlessHost) this.guard('ambient sounds', () => this.ambientSounds());
     Sound.listener = { x: p.pos[0], y: p.pos[1] + 1.6, z: p.pos[2], yaw: p.yaw };
+    if (this.headlessHost && this.particles && this.particles.list) this.particles.list.length = 0;
   }
   // Chunks next to the player (the 7 x 7 the loading screen and drawing need) that have been missing for 8 s
   // while nothing around them arrived: whatever they wait for (a generation job, the chunk worker, a saved
@@ -928,6 +975,7 @@ class Game {
     };
   }
   ambientParticles() {
+    if (this.headlessHost) return;
     const p = this.player, w = this.world;
     for (let i = 0; i < 40; i++) {
       const x = Math.floor(p.pos[0] + (Math.random() - 0.5) * 24), y = Math.floor(p.pos[1] + (Math.random() - 0.5) * 16), z = Math.floor(p.pos[2] + (Math.random() - 0.5) * 24);
@@ -947,6 +995,7 @@ class Game {
   // with a barrier or a light block in hand in creative, those near by show their marker (ClientLevel.animateTick and
   // getMarkerParticleTarget: block_marker particles, 667 looks within 16 and 32 blocks a tick) - they were never seen
   markerParticles() {
+    if (this.headlessHost) return;
     const p = this.player, held = p.inv.held, def = held && ITEMS[held.id];
     if (this.mode !== 'creative' || !def || (def.key !== 'barrier' && def.key !== 'light') || BID[def.key] === undefined) return;
     const id = BID[def.key], w = this.world, px = Math.floor(p.pos[0]), py = Math.floor(p.pos[1]), pz = Math.floor(p.pos[2]), R = Math.random;
@@ -958,6 +1007,7 @@ class Game {
   // bubble columns near the player (vanilla BubbleColumnBlock.animateTick): found once a second within 12 blocks, then
   // every tick bubbles rise through the ones over soul sand and the water swirls down at the top of the ones over magma
   bubbleColumnFx() {
+    if (this.headlessHost) return;
     const p = this.player, w = this.world;
     if (BID.soul_sand === undefined) return;
     if (!this.bubbleCols || this.tickCount % 20 === 0) {
@@ -986,6 +1036,7 @@ class Game {
   }
   // armor put on - by hand or in the inventory - sounds of its material (vanilla LivingEntity.onEquipItem)
   armorSounds() {
+    if (this.headlessHost) return;
     const p = this.player, arm = p.inv.slots.slice(36, 40).map(s => s ? s.id : 0);
     if (this.lastArmor) arm.forEach((id, i) => { if (id && id !== this.lastArmor[i]) Sound.ev(armorEquipSound(ITEMS[id].key), p.pos, 1, 1); });
     this.lastArmor = arm;
@@ -1004,6 +1055,7 @@ class Game {
   // (the darker the faster), at full it plays from past that block (the Overworld's is the cave sound); its
   // additions by chance. Under water: entering / leaving sounds, the underwater loop, and its additions by chance
   ambientSounds() {
+    if (this.headlessHost) return;
     const p = this.player, w = this.world, A = this.amb || (this.amb = { loops: new Map(), mood: 0 });
     if (!p || !w || p.deathTime > 0) return;
     const x = Math.floor(p.pos[0]), ey = p.pos[1] + p.eye(), z = Math.floor(p.pos[2]);
@@ -1038,6 +1090,7 @@ class Game {
     if (s && s.additions && Math.random() < s.additions.tick_chance) Sound.ev(s.additions.sound.replace('minecraft:', ''), null, 0.5, 1);
   }
   rainParticles() {
+    if (this.headlessHost) return;
     const p = this.player, w = this.world;
     for (let i = 0; i < 6; i++) {
       const x = Math.floor(p.pos[0] + (Math.random() - 0.5) * 20), z = Math.floor(p.pos[2] + (Math.random() - 0.5) * 20);
@@ -2189,6 +2242,7 @@ class Game {
     if (h.dmg >= ITEMS[h.id].durability) { p.inv.slots[p.inv.sel] = null; Sound.ev('entity.item.break', p.pos, 0.8, 0.8 + Math.random() * 0.4); this.ui.actionBar = { text: ITEMS[h.id].cn + ' 损坏了', t: performance.now(), color: '#FF5555' }; }
   }
   flushMesh() {
+    if (this.headlessHost) return;
     // remesh dirty sections near the player immediately for responsive edits
     const p = this.player, pcx = Math.floor(p.pos[0]) >> 4, pcz = Math.floor(p.pos[2]) >> 4;
     for (let a = -2; a <= 2; a++) for (let b = -2; b <= 2; b++) {
@@ -3557,8 +3611,8 @@ class Game {
         M4.rotY(m, -45 * D);
       }
       // 枪械改回 2D：默认不画 TACZ 3D 视图模型，直接走下面的扁平物品渲染。
-      // 想再开 3D 时在控制台执行 window.GUIMC_3D_GUNS = true 即可。
-      if (window.GUIMC_3D_GUNS && def && def.gun && typeof TaczGuns !== 'undefined') {
+      // 想再开 3D 时在控制台执行 window.OPUSMC_3D_GUNS = true 即可。
+      if (window.OPUSMC_3D_GUNS && def && def.gun && typeof TaczGuns !== 'undefined') {
         const tz = TaczGuns.modelId(def);
         if (tz) {
           TaczGuns.init(r);

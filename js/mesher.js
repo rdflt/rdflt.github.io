@@ -36,6 +36,9 @@ const VM_HAS = new Uint8Array(MAX_BLOCKS); // 0 not looked up yet, 1 no vanilla 
 // to skip the alpha test) and the faces between two leaf blocks are left out - inside a canopy most of them
 const LEAF_BLOCK = new Uint8Array(MAX_BLOCKS), SOLID_LEAF = 0x8000;
 for (let i = 0; i < MAX_BLOCKS; i++) if (BLOCKS[i] && /leaves$/.test(BLOCKS[i].key)) LEAF_BLOCK[i] = 1;
+// 2.3.0 防矿透：会自然生成的矿石（各种 *_ore + 远古残骸）。本地房间/常驻生存服里，六个面都还是实心方块的矿石不绘制
+const ORE_HIDE = new Uint8Array(MAX_BLOCKS);
+for (let i = 0; i < MAX_BLOCKS; i++) if (BLOCKS[i] && /_ore$|^ancient_debris$/.test(BLOCKS[i].key)) ORE_HIDE[i] = 1;
 let FAST_LEAVES = false;
 function setFastLeaves(on) { FAST_LEAVES = !!on; }
 // blocks that fill their whole footprint between two heights (farmland and paths 15/16, slabs, snow layers): a fluid
@@ -172,6 +175,7 @@ const Mesher = {
   // Fill padded arrays for section (cx, sy, cz)
   gather(world, cx, sy, cz) {
     setFaceShade(world.dim);
+    this.antiXray = !!world.antiXray;
     const ids = this.ids, metas = this.metas, lights = this.lights, tints = this.tints;
     const skyDef = world.hasSky ? 0xF0 : 0;
     const y0 = sy * 16;
@@ -243,11 +247,12 @@ const Mesher = {
   },
   // the gathered arrays of a section, to mesh it in the chunk worker (load() puts them back there)
   snapshot(dim) {
-    return { dim, ids: this.ids.slice(), metas: this.metas.slice(), lights: this.lights.slice(), tints: this.tints.slice(), tints2: this.tints2.slice(),
+    return { dim, antiXray: !!this.antiXray, ids: this.ids.slice(), metas: this.metas.slice(), lights: this.lights.slice(), tints: this.tints.slice(), tints2: this.tints2.slice(),
       biomes: this.biomes ? this.biomes.slice() : new Uint8Array(18 * 18), wls: this.wls ? this.wls.slice() : null };
   },
   load(s) {
     setFaceShade(s.dim);
+    this.antiXray = !!s.antiXray;
     this.ids.set(s.ids); this.metas.set(s.metas); this.lights.set(s.lights); this.tints.set(s.tints); if (s.tints2) this.tints2.set(s.tints2);
     this.wls = s.wls || null;
     (this.biomes || (this.biomes = new Uint8Array(18 * 18))).set(s.biomes);
@@ -334,6 +339,11 @@ const Mesher = {
     // barriers (and light blocks): nothing to see in the world, only their boxes to bump into - the barrier showed as a
     // white block (players' feedback 2026-10-31)
     if (b.be === 'invisible' && !single) return;
+    // 2.3.0 防矿透：未暴露的矿石不绘制——六个邻居全是实心立方体（石头/深板岩/其他矿石等）时跳过；挨着空气、水、矿洞才画
+    if (this.antiXray && !single && ORE_HIDE[id] && b.shape === SH_CUBE) {
+      const ids = this.ids, P = this.P;
+      if (SOLIDCUBE[ids[P(x - 1, y, z)]] && SOLIDCUBE[ids[P(x + 1, y, z)]] && SOLIDCUBE[ids[P(x, y - 1, z)]] && SOLIDCUBE[ids[P(x, y + 1, z)]] && SOLIDCUBE[ids[P(x, y, z - 1)]] && SOLIDCUBE[ids[P(x, y, z + 1)]]) return;
+    }
     const meta = this.metas[this.P(x, y, z)];
     if (WLOG[id] && !single) this.liquid(BLOCKS[WATER], WATER, 0, x, y, z, ox, oy, oz, false);
     // (whether vanilla models draw it, looked up by name once a block: 9 % of meshing time went to the lookup)

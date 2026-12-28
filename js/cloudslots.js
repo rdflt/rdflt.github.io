@@ -75,10 +75,11 @@ const CloudSlots = {
 };
 
 class CloudSlotsScreen extends MenuScreen {
-  constructor(game, parent) {
+  constructor(game, parent, world) {
     super(game, '云端存档');
     this.titleY = 8;
     this.parent = parent || null;
+    this.world = world || null;
     this.cur = 0;                 // 当前选中的槽位（0 = 槽位 1）
     this.slots = 2; this.slotMax = CloudSlots.SLOT_MAX; this.totalMax = 2 * CloudSlots.SLOT_MAX; this.used = 0;
     this.items = [];
@@ -104,8 +105,9 @@ class CloudSlotsScreen extends MenuScreen {
       const j = await CloudSlots.list();
       this.applyData(j);
       this.locals = await DB.listWorlds();
-      if (this.initSrc && this.parent && typeof this.parent.shown === 'function') {
-        const pw = this.parent.shown()[this.parent.sel];
+      if (this.initSrc) {
+        let pw = this.world;
+        if (!pw && this.parent && typeof this.parent.shown === 'function') pw = this.parent.shown()[this.parent.sel];
         const idx = pw ? this.locals.findIndex((w) => w.id === pw.id) : -1;
         if (idx >= 0) this.srcIdx = idx;
       }
@@ -216,7 +218,7 @@ class CloudSlotsScreen extends MenuScreen {
     const g = this.game;
     const p = this.parent || new WorldListScreen(g);
     g.ui.open(p);
-    if (this.parent && typeof DB !== 'undefined') DB.listWorlds().then((w) => { try { this.parent.worlds = w; this.parent.layout(); } catch (e) { } }).catch(() => { });
+    if (this.parent && typeof this.parent.shown === 'function' && typeof DB !== 'undefined') DB.listWorlds().then((w) => { try { this.parent.worlds = w; this.parent.layout(); } catch (e) { } }).catch(() => { });
   }
   onEsc() { this.back(); }
   upload() {
@@ -319,12 +321,20 @@ window.CloudSlotsScreen = CloudSlotsScreen;
   WorldListScreen.prototype.layout = function () {
     if (orig) orig.call(this);
     try {
-      if (typeof Account !== 'undefined' && Account.loggedIn && typeof RoomService !== 'undefined' && RoomService.base()) {
+      {
         const u = this.game.ui, cx = u.w / 2;
+        const logged = typeof Account !== 'undefined' && Account.loggedIn && typeof RoomService !== 'undefined' && RoomService.base();
         this.widgets.push({
-          x: Math.min(cx + 104, u.w - 60), y: 22, w: 56, h: 20, label: '云端',
-          tip: ['云存档：2 个槽位，每个最大 25 MB'],
-          onClick: () => { u.hideInput(); u.open(new CloudSlotsScreen(this.game, this)); },
+          x: Math.min(cx + 104, u.w - 58), y: 22, w: 56, h: 20, label: '云存档',
+          tip: logged ? ['云存档：2 个槽位，每个最大 25 MB'] : ['登录账号后使用云存档（2 槽 × 25 MB）'],
+          onClick: () => {
+            u.hideInput();
+            if (!logged) {
+              try { u.message('云存档需要先登录账号', '#FFFF55'); u.open(new LoginScreen(this.game, this)); } catch (e) { }
+              return;
+            }
+            u.open(new CloudSlotsScreen(this.game, this));
+          },
         });
       }
     } catch (e) { }

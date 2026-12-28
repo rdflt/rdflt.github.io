@@ -5,10 +5,10 @@
 // 这种包只需要采样上一帧画面，做色调、暗角、雾、噪点之类的效果，正好接在现有后处理链的最后。
 // ---------------------------------------------------------------------------
 (function () {
-  const KEY = 'guimc:shaderpacks', ACTIVE = 'guimc:shaderpack-active';
+  const KEY = 'opusmc:shaderpacks', ACTIVE = 'opusmc:shaderpack-active';
   const MAX_SOURCE = 1 * 1024 * 1024;
   const HEAD = `#version 300 es
-/* GUIMC_WRAPPED */
+/* OPUSMC_WRAPPED */
 precision highp float;
 in vec2 v_uv; in vec4 v_color; out vec4 o;
 uniform sampler2D u_src;
@@ -176,7 +176,7 @@ float lum(vec3 c) { return dot(c, vec3(0.2125, 0.7154, 0.0721)); }
   async function fromZip(file, game) {
     const entries = ResourcePacks.zipEntries(new Uint8Array(await file.arrayBuffer()));
     let meta = null;
-    for (const key of ['opusmc-shader.json', 'guimc-shader.json', 'shaderpack.json', 'shader.json']) {
+    for (const key of ['opusmc-shader.json', 'opusmc-shader.json', 'shaderpack.json', 'shader.json']) {
       const txt = await readEntry(entries, key).catch(() => null);
       if (txt) { try { meta = JSON.parse(txt); break; } catch (e) { } }
     }

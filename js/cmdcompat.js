@@ -59,14 +59,14 @@
     range: (cmd, words, at, label, v, min, max) => label + (v < min ? '不能小于 ' + min : '不能大于 ' + max) + '，实际为 ' + v + '\n' + ptrAt(cmd, words, at),
     noEntity: (cmd, words, at) => '未找到实体\n' + ptrAt(cmd, words, at),
     noPlayer: (cmd, words, at) => '未找到玩家\n' + ptrAt(cmd, words, at),
-    perm: (cmd) => '未知或不完整的命令，错误见下\n' + ptrEnd(cmd, []),
+    perm: (cmd) => '未知或不完整的命令，错误见下\n' + ptrEnd(cmd, []) + '\n（这个世界还没有开启「允许命令」：新建世界时把「允许命令」设为开）',
     serverOnly: (cmd) => '未知或不完整的命令，错误见下\n' + ptrEnd(cmd, []) + '\n（/' + cmd + ' 仅在服务器上可用，单人游戏不支持）',
   };
   CmdCompat.Err = Err;
 
   // ---- aliases and the commands handled somewhere else ----------------------------------------------------------
-  const ALIAS = { teleport: 'tp', tell: 'msg', w: 'msg', experience: 'xp', gm: 'gamemode' };
-  const ELSEWHERE = { locate: 1, tpdim: 1, dimension: 1 };
+  const ALIAS = { teleport: 'tp', tell: 'msg', w: 'msg', tm: 'msg', experience: 'xp', gm: 'gamemode' };
+  const ELSEWHERE = { };
   const FREE = new Set(['help', 'seed', 'me', 'msg', 'tell', 'w', 'list', 'trigger', 'random']);
   CmdCompat.ALIASES = ALIAS;
 
@@ -1050,6 +1050,19 @@
     fail(Err.unknownAt('bossbar', a, 0));
   });
 
+  // ---- /datapack：本复刻版没有数据包 --------------------------------------------------------------------------------
+  def('datapack', '/datapack list [available|enabled] | enable <名称> | disable <名称>', '管理数据包（本游戏没有数据包）', [{ name: '操作', type: 'literal', choices: ['list', 'enable', 'disable'] }, { name: '名称', type: 'string', optional: true }], function (ctx, a) {
+    const op = String(req(a, 0)).toLowerCase();
+    if (op === 'list') {
+      const w = a[1] ? String(a[1]).toLowerCase() : '';
+      if (w && w !== 'available' && w !== 'enabled') fail(Err.unknownAt('datapack', a, 1));
+      ctx.say('共有 0 个已启用的数据包：vanilla', '#FFFFFF', true);
+      return;
+    }
+    if (op === 'enable' || op === 'disable') fail('找不到数据包 ' + stripNs(unq(req(a, 1))));
+    fail(Err.unknownAt('datapack', a, 0));
+  });
+
   // ---- /setidletimeout and /clearspawnpoint ---------------------------------------------------------------------------
   def('setidletimeout', '/setidletimeout <分钟>', '设置玩家空闲被踢出的时间', [{ name: '分钟', type: 'int', min: 0 }], function (ctx, a) {
     const m = intOf(a, 0, '分钟', 0);
@@ -1064,7 +1077,7 @@
   });
 
   // ---- the server-only ones: a vanilla style message, never a crash -----------------------------------------------
-  for (const name of ['whitelist', 'ban', 'ban-ip', 'banlist', 'pardon', 'pardon-ip', 'op', 'deop', 'kick', 'save-all', 'save-off', 'save-on', 'stop', 'reload', 'perf', 'publish', 'forceload']) {
+  for (const name of ['whitelist', 'ban', 'ban-ip', 'banlist', 'pardon', 'pardon-ip', 'op', 'deop', 'kick', 'save-all', 'save-off', 'save-on', 'stop', 'reload', 'perf', 'publish', 'forceload', 'jfr']) {
     def(name, '/' + name + ' …', '仅服务器可用的命令（单人游戏给出提示）', [{ name: '参数', type: 'string', optional: true }], function () { fail(Err.serverOnly(name)); });
   }
 

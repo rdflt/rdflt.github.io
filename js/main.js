@@ -27,9 +27,9 @@ function bindInput(g) {
     // vanilla F3 combos: F3 toggles the debug screen on release unless used as a modifier
     if (g.keys.F3 && code !== 'F3') {
       g.f3Used = true;
-      if (code === 'KeyH') { g.settings.advTooltips = !g.settings.advTooltips; g.saveSettings(); ui.message('[调试]：高级提示框：' + (g.settings.advTooltips ? '显示' : '隐藏'), '#FFFF55'); return; }
+      if (code === 'KeyH') { g.settings.advTooltips = !g.settings.advTooltips; g.saveSettings(); ui.message('高级提示框：' + (g.settings.advTooltips ? '显示' : '隐藏'), '#FFFF55'); return; }
       if (code === 'KeyN' || code === 'F4') {
-        if (!g.cheats && !g.net) { ui.message('[调试]：无法切换游戏模式；没有权限', '#FF5555'); return; }
+        if (!g.cheats && !g.net) { ui.message('无法切换游戏模式；没有权限', '#FF5555'); return; }
         g.requestMode(code === 'KeyN' ? (g.mode === 'spectator' ? (g.prevMode && g.prevMode !== 'spectator' ? g.prevMode : 'creative') : 'spectator') : MODE_NEXT[g.mode]); return;
       }
       if (code === 'KeyL') { g.perfReport(); return; }

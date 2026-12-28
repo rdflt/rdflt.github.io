@@ -108,14 +108,17 @@ class AgreementScreen extends MenuScreen {
     else Font.center(c, '点蓝色的名字可以查看全文', cx, B.y + 84, '#707070');
   }
   done() { const n = this.next; this.next = null; n && n(); }
-  wheel(d) { this.scroll = clamp(this.scroll - d * 3, 0, Math.max(0, this.lines().length - this.rows())); }
-  rows() { return Math.floor((this.game.ui.h - 24 - 34) / 10); }
+  wheel(ui, dy) {
+    if (!this.viewOnly) return;
+    this.scroll = clamp(this.scroll + Math.sign(dy) * 3, 0, Math.max(0, this.lines().length - this.rows()));
+  }
+  rows() { return Math.max(1, Math.floor((this.game.ui.h - 24 - 34 - 10) / 10)); }
   drawExtra(ui) {
     if (!this.viewOnly) return this.drawWindow(ui);
-    const c = ui.ctx, L = this.lines(), n = this.rows();
-    c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(12, 20, ui.w - 24, n * 10 + 6);
+    const c = ui.ctx, L = this.lines(), n = this.rows(), more = L.length > n;
+    c.fillStyle = 'rgba(0,0,0,0.45)'; c.fillRect(12, 20, ui.w - 24, n * 10 + (more ? 16 : 6));
     L.slice(this.scroll, this.scroll + n).forEach((t, i) => Font.draw(c, t, 18, 24 + i * 10, /^《/.test(t) ? '#FFD24A' : '#E0E0E0'));
-    if (L.length > n) Font.draw(c, `${this.scroll + n < L.length ? '↓ 滑动或滚动查看更多' : '— 完 —'}`, ui.w - 120, 24 + n * 10 - 9, '#808080');
+    if (more) Font.draw(c, `${this.scroll + n < L.length ? '↓ 滑动或滚动查看更多' : '— 完 —'}`, ui.w - 120, 24 + n * 10 + 1, '#808080');
   }
   onEsc() { if (this.viewOnly) this.done(); }
 }

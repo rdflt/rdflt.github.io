@@ -12,7 +12,7 @@
  * ========================================================================= */
 (function () {
   const MOD = 'mods/yes_steve_model';
-  const hasAndroid = !!(window.GUIMC_ANDROID || window.AndroidBridge);
+  const hasAndroid = !!(window.OPUSMC_ANDROID || window.AndroidBridge);
   const log = (...a) => { try { console.log('[YSM内置]', ...a); } catch (e) { } };
   const fetchText = async (url) => {
     const r = await fetch(url, { cache: 'no-store' });
@@ -201,7 +201,7 @@
   async function start() {
     if (started) return; started = true;
     try {
-      if (!hasAndroid && !window.GUIMC_ANDROID) {
+      if (!hasAndroid && !window.OPUSMC_ANDROID) {
         // 单文件版/没有 mods 目录：静默跳过（否则每个页面都报 404）
         const head = await fetch(abs('mod.json'), { method: 'HEAD', cache: 'no-store' });
         if (!head.ok) { log('没有内置资源，跳过'); return; }
@@ -210,7 +210,7 @@
       // 内置皮肤模组默认关闭：OpusMC 自己的皮肤选择优先。只在第一次升级到这个
       // 版本时强制关一次（之后玩家在「皮肤和装饰」里点的开关会照常保存）。
       try {
-        const KEY = 'ysm_lite.cfg', MARK = 'guimc:ysm:autooff:v1';
+        const KEY = 'ysm_lite.cfg', MARK = 'opusmc:ysm:autooff:v1';
         if (localStorage.getItem(MARK) !== '1') {
           let cfg = {};
           try { cfg = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { cfg = {}; }

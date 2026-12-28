@@ -116,19 +116,36 @@ function showAnnounce(g, a) {
 }
 // (how often: the admin panel's client.announceMin - js/live.js; the answer also says which live settings are out, so
 // a change made there reaches a player in single player at this pace too)
+// 2.2.1: the announcement is fetched right after the page opens (3 s), every client.announceMin minutes, and at once
+// when the heartbeat (presence.js) reports a newer live version - that version is bumped whenever an announcement is
+// published or deleted (server: community.go). It also works in rooms now (it used to skip any g.net world, where the
+// room server never actually pushed announcements). A fresh browser sees the newest unseen announcements of the last
+// 24 hours (up to 3); a returning one gets everything newer than the last one shown.
 (() => {
   const opened = Date.now();
   const every = () => Math.max(1, Math.min(60, (typeof Live !== 'undefined' && +Live.get('client.announceMin', 5)) || 5)) * 60e3;
-  const tick = async () => {
-    setTimeout(tick, every());
+  let busy = false, lastAt = 0;
+  const seenNow = () => { let s = 0; try { s = +localStorage.getItem('mcjs-announce') || 0; } catch (e) { } return s; };
+  const fetchNow = async (force) => {
     const g = typeof game !== 'undefined' && game;
-    if (!g || g.state !== 'play' || g.net || document.hidden || typeof RoomService === 'undefined' || !RoomService.base()) return;
-    let seen = 0; try { seen = +localStorage.getItem('mcjs-announce') || 0; } catch (e) { }
+    if (!g || busy || g.state !== 'play' || document.hidden || typeof RoomService === 'undefined' || !RoomService.base()) return;
+    const now = performance.now();
+    if (now - lastAt < 1500) return;
+    if (!force && lastAt && now - lastAt < every()) return;
+    busy = true; lastAt = now;
     try {
-      const r = await RoomService.api('/api/announce?after=' + Math.max(seen, opened - 10 * 60e3));
-      for (const a of r.list || []) showAnnounce(g, a);
-      if (r.live !== undefined && typeof Live !== 'undefined' && r.live !== Live.v) Live.fetch(r.live);
+      const seen = seenNow();
+      const after = seen > 0 ? seen : Math.max(0, opened - 24 * 3600e3);
+      const r = await RoomService.api('/api/announce?after=' + after);
+      const list = r && Array.isArray(r.list) ? r.list : [];
+      for (const a of (seen > 0 ? list.slice(-10) : list.slice(-3))) showAnnounce(g, a);
+      if (r && r.live !== undefined && typeof Live !== 'undefined' && r.live !== Live.v) Live.fetch(r.live);
     } catch (e) { }
+    busy = false;
   };
-  setTimeout(tick, every());
+  // a cheap 5 s check: only asks the server once a player is in a world and the interval (or a newer live version)
+  // says it is due, so entering a world after opening the page doesn't wait for the whole announceMin
+  setTimeout(() => { fetchNow(true); }, 3000);
+  setInterval(() => { fetchNow(false); }, 5000);
+  window.OpusAnnounceNow = () => { try { fetchNow(true); } catch (e) { } };
 })();

@@ -171,27 +171,65 @@ Object.assign(Sound, {
       this.buffers.delete(k); this.cacheBytes -= b.length * b.numberOfChannels * 4;
     }
   },
+  // 2.3.0（遥测 11-13）：Android 上同时解码 8 个 AAC 会失败并触发 unhandledrejection；
+  // 一次解码失败还会把全局扩展名切到不存在的 .ogg，导致整局游戏都无声。
+  // 现在：全局最多并发 2 个解码；decodeAudioData 返回的 Promise 也挂 catch；只有备用文件真的存在且能解码才切换扩展名。
+  _decodeQ: 0, _decodeWait: [],
+  _decodeRun(fn) {
+    return new Promise((resolve) => {
+      const start = () => {
+        this._decodeQ++;
+        let settled = false;
+        const finish = (v) => {
+          if (settled) return; settled = true;
+          this._decodeQ--;
+          const next = this._decodeWait.shift();
+          if (next) next();
+          resolve(v);
+        };
+        try { Promise.resolve(fn()).then(finish, () => finish(null)); } catch (e) { finish(null); }
+      };
+      if (this._decodeQ < 2) start(); else this._decodeWait.push(start);
+    });
+  },
   decode(name) {
     const have = this.cached(name);
     if (have) return Promise.resolve(have);
     if (this.pending.has(name)) return this.pending.get(name);
     if (!window.SOUNDS || !this.ctx) return Promise.resolve(null);
-    let data;
-    if (SOUNDS.files) {
-      const b64 = SOUNDS.files[name];
-      if (!b64) return Promise.resolve(null);
-      const bin = atob(b64), arr = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-      data = Promise.resolve(arr.buffer);
-    } else data = fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null);
-    const dec = (ab) => ab && new Promise((res) => this.ctx.decodeAudioData(ab, res, () => res(null)));
-    let came = false;
-    const p = data.then(ab => { came = !!ab; return dec(ab); })
-      .catch(() => null)
-      // a file that came but would not decode: this browser can't read that kind, the other kind from now on
-      .then(buf => { if (buf || !came || SOUNDS.files || this.switched) return buf; this.switched = true; this.ext = this.ext === '.m4a' ? '.ogg' : '.m4a';
-        return fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null).then(dec).catch(() => null); })
-      .then(buf => { this.pending.delete(name); if (buf) this.remember(name, buf); return buf; });
+    const S = window.SOUNDS;
+    const dec = (ab) => {
+      if (!ab) return Promise.resolve(null);
+      return new Promise((res) => {
+        try {
+          const p = this.ctx.decodeAudioData(ab, res, () => res(null));
+          if (p && p.catch) p.catch(() => {});
+        } catch (e) { res(null); }
+      });
+    };
+    const run = () => {
+      let data;
+      if (S.files) {
+        const b64 = S.files[name];
+        if (!b64) return Promise.resolve(null);
+        const bin = atob(b64), arr = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+        data = Promise.resolve(arr.buffer);
+      } else data = fetch('sounds/sfx/' + name + this.ext).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null);
+      let came = false;
+      return data.then(ab => { came = !!ab; return dec(ab); })
+        .catch(() => null)
+        // 一个文件解不出来时，只有备用文件（.ogg / .m4a）真的存在且解码成功，才切换全局扩展名
+        .then(buf => {
+          if (buf || !came || S.files || this.switched) return buf;
+          const alt = this.ext === '.m4a' ? '.ogg' : '.m4a';
+          return fetch('sounds/sfx/' + name + alt).then(r => r.ok ? r.arrayBuffer() : null).catch(() => null).then(ab => {
+            if (!ab) return null;
+            return dec(ab).then(b2 => { if (b2) { this.ext = alt; this.switched = true; } return b2; });
+          }).catch(() => null);
+        });
+    };
+    const p = this._decodeRun(run).then(buf => { this.pending.delete(name); if (buf) this.remember(name, buf); return buf; });
     this.pending.set(name, p);
     return p;
   },
@@ -200,12 +238,12 @@ Object.assign(Sound, {
     if (!this.ctx || !this.packReady || this._predecoding) return;
     this._predecoding = true;
     const names = new Set();
-    for (const ev in SOUNDS.events) {
+    for (const ev in window.SOUNDS.events) {
       if (!/^(block\.(stone|grass|wood|gravel|sand|dirt|deepslate)\.(step|break|place|hit)|entity\.player\.(hurt|attack\.\w+)|entity\.generic\.eat|ui\.button\.click|entity\.item\.pickup)$/.test(ev)) continue;
-      for (const s of SOUNDS.events[ev]) names.add(s.name);
+      for (const s of window.SOUNDS.events[ev]) names.add(s.name);
     }
     const list = [...names];
-    for (let i = 0; i < list.length; i += 8) await Promise.all(list.slice(i, i + 8).map(n => this.decode(n)));
+    for (let i = 0; i < list.length; i += 2) await Promise.all(list.slice(i, i + 2).map(n => this.decode(n)));
   },
   // play a vanilla sound event; returns false when unavailable so callers can fall back
   ev(event, pos, vol = 1, pitch = 1) {

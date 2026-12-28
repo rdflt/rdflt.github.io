@@ -53,7 +53,7 @@
   // 公告：离线版没有服务器，公告板自己写一条（置顶、进游戏自动掉下来一次）
   // (**…** 在公告里显示为金色，news.js 的 rich())
   if (typeof NewsBoard !== 'undefined') {
-    const LOCAL_ID = 'guimc-offline-notice';
+    const LOCAL_ID = 'opusmc-offline-notice';
     const at = 1795233600000; // 2026-11-21 12:00 (+08:00)，固定时间：每次开都算“已读”之前的同一条
     const item = {
       id: LOCAL_ID,

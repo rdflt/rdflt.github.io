@@ -1160,6 +1160,7 @@ class World {
   }
 
   markLight(ch, lx, y, lz) {
+    if (this.listener && this.listener.headlessHost) return; // 无头房主不渲染，不需要标记网格脏位
     const s = 1 << (y >> 4);
     let m = s; const yy = y & 15;
     if (yy === 0 && y > 0) m |= s >> 1; else if (yy === 15) m |= s << 1;
@@ -1249,6 +1250,7 @@ class World {
 
   // ---- block modification -----------------------------------------------------
   markBlock(ch, lx, y, lz) {
+    if (this.listener && this.listener.headlessHost) return; // 无头房主不渲染，不需要标记网格脏位
     const s = 1 << (y >> 4); let m = s;
     const yy = y & 15;
     if (yy === 0 && y > 0) m |= s >> 1; else if (yy === 15) m |= s << 1;

@@ -31,8 +31,9 @@
     var lay = TouchControls.prototype.layout;
     TouchControls.prototype.layout = function () {
       var L = lay.call(this), W = L.W || this.ui.w, H = L.H || this.ui.h;
-      // 与 L.chat / L.emote 同一列、同样式、同样比例（6%W x 12%H），放在 emote 下面
-      L.ai = { x: Math.round(W * 0.04), y: Math.round(H * 0.48), w: Math.round(W * 0.06), h: Math.round(H * 0.12) };
+      // 与 L.chat / L.emote 同一列、同样式（官方基岩版方形按钮），放在 emote 下面
+      var gap = (L.gp || 2);
+      L.ai = { x: L.chat.x, y: L.emote.y + L.emote.h + gap, w: L.chat.w, h: L.chat.h };
       // 小地图的矩形：extras.js 的 startPlay 包装会拦截落在小地图上的手指并标成 button('minimap')，
       // 但 endPlay 的复核用的是 this.L[s.btn] —— layout 里原本没有 L.minimap，复核恒 false，
       // 于是「长按小地图开路标」永远不触发，而且被小地图盖住的聊天键上半截也是死区。
@@ -40,11 +41,7 @@
       try {
         if (typeof Minimap !== 'undefined' && Minimap.on && Minimap.on(this.g)) L.minimap = Minimap.rect(this.ui);
       } catch (e) { }
-      // 安全区：与同一列的其它键一起右移 / 下移（mobile.js 只处理固定名单，这里补上 ai）
-      try {
-        var sf = this.ui.safe();
-        L.ai.x += sf.l; L.ai.y += sf.t;
-      } catch (e) { }
+      // 安全区：chat / emote 已由 mobile.js 移入安全区，ai 跟随它们，不再重复偏移
       // 玩家的布局编辑器如果给了 ai 偏移 / 缩放，照用（与其它键同一套逻辑）
       try {
         var st = this.g.settings, off = (st && st.touchLayout) || {}, o = off.ai;
@@ -137,14 +134,14 @@
       var r = dr.call(this, ui);
       try {
         if (!this.on() || this.g.state !== 'play' || ui.screen || !this.L || !this.L.ai) return r;
-        var c = ui.ctx, a0 = c.globalAlpha;
-        // 用原版的玻璃键画法 + 一个「AI」字样，风格与其它键一致
-        if (typeof this.glassBtn === 'function') this.glassBtn(c, this.L.ai.x, this.L.ai.y, this.L.ai.w, this.L.ai.h, false);
-        else if (typeof this.funcBtnRaw === 'function') this.funcBtnRaw(c, this.L.ai.x, this.L.ai.y, this.L.ai.w, this.L.ai.h, 'chat', false, 'AI');
+        var c = ui.ctx;
+        // 官方基岩版按钮底框 + 像素 AI 字样（ui/touch/ai.png，程序绘制，不是 AI 生图）
+        var on = false;
+        try { for (var s of this.t.values()) if (s && s.kind === 'button' && s.btn === 'ai') on = true; } catch (e2) { }
         c.save();
-        c.globalAlpha = a0;
-        var cx = this.L.ai.x + this.L.ai.w / 2, cy = this.L.ai.y + this.L.ai.h / 2;
-        if (typeof Font !== 'undefined' && Font.center) Font.center(c, 'AI', cx, Math.round(cy - 4), 'rgba(40,40,40,0.92)');
+        c.globalAlpha = this.g.settings.touchOpacity === undefined ? 0.7 : this.g.settings.touchOpacity;
+        if (typeof this.btn === 'function') this.btn(c, this.L.ai, 'ai', on);
+        else if (typeof this.btnRaw === 'function') this.btnRaw(c, this.L.ai.x, this.L.ai.y, this.L.ai.w, this.L.ai.h, 'ai', on);
         c.restore();
       } catch (e) { }
       return r;

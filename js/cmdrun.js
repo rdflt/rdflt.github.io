@@ -576,6 +576,63 @@ const CMD_RUN = {
     const v = randInt(lo, hi);
     if (a[0] === 'roll') this.ui.message(`${this.playerName || '玩家'} 掷出了 ${v}（从 ${lo} 到 ${hi}）`); else ctx.say('随机数：' + v, '#FFFFFF', true);
   },
+  // 原版 /locate：structure <结构> | biome <生物群系> | poi <兴趣点>
+  locate(ctx, a) {
+    const g = this, p = ctx.entity && ctx.entity.pos ? ctx.entity : g.player, pos = (p && p.pos) || ctx.pos || [0, 0, 0];
+    const kind = String(a[0] || '').toLowerCase(), raw = String(a[1] || '').trim();
+    const ptr = (extra) => '…/locate' + (kind ? ' ' + kind : '') + (extra ? ' ' + extra : '') + '<--[此处]';
+    if (!['structure', 'biome', 'poi'].includes(kind)) cmdFail('未知或不完整的命令，错误见下\n' + ptr('') + '\n用法：/locate structure <结构> | /locate biome <生物群系> | /locate poi <兴趣点>');
+    if (!raw) cmdFail('命令不完整，错误见下\n' + ptr('') + '\n用法：/locate ' + kind + ' <名称>');
+    const name = raw.replace(/^minecraft:/i, '').toLowerCase();
+    const dist = (x, z) => Math.round(Math.hypot(x - pos[0], z - pos[2]));
+    if (kind === 'poi') { cmdFail('找不到类型为 ' + raw + ' 的兴趣点'); return; }
+    if (kind === 'biome') {
+      if (!g.genPool || !g.world || !g.world.gen2) { cmdFail('找不到生物群系 ' + raw); return; }
+      ctx.say('正在查找 ' + raw + ' ...');
+      g.genPool.request({ type: 'locate_biome', name, x: Math.floor(pos[0]), z: Math.floor(pos[2]), dim: g.dim || 'overworld' }, (m) => {
+        if (!m || !m.r) { g.ui.message('找不到生物群系 ' + raw, '#FF5555'); return; }
+        g.lastLocate = m.r;
+        g.ui.message(`最近的 minecraft:${m.r.name} 位于 [${m.r.x}, ~, ${m.r.z}]（距离 ${dist(m.r.x, m.r.z)} 格）`, '#55FF55');
+      });
+      return;
+    }
+    if (/^stronghold/.test(name)) {
+      if (g.dim && g.dim !== 'overworld') { cmdFail('找不到结构 ' + raw); return; }
+      const s = g.nearestStronghold && g.nearestStronghold();
+      if (!s) { cmdFail('找不到结构 ' + raw); return; }
+      const d = dist(s.x, s.z);
+      g.lastLocate = { name: 'stronghold', x: s.x, y: s.y || 0, z: s.z, d };
+      ctx.say(`最近的 minecraft:stronghold 位于 [${s.x}, ~, ${s.z}]（距离 ${d} 格）`, '#55FF55');
+      return;
+    }
+    // 旧版世界（gen 1）：下界要塞在主线程计算
+    if (/fortress/.test(name) && (!g.world || !g.world.gen2)) {
+      if (g.dim !== 'nether') { cmdFail('找不到结构 ' + raw); return; }
+      const f = g.world && g.world.nearestFortress && g.world.nearestFortress(pos[0], pos[2]);
+      if (!f) { cmdFail('找不到结构 ' + raw); return; }
+      const d = dist(f.x, f.z);
+      g.lastLocate = { name: 'fortress', x: f.x, y: f.y, z: f.z, d };
+      ctx.say(`最近的 minecraft:fortress 位于 [${f.x}, ${f.y}, ${f.z}]（距离 ${d} 格）`, '#55FF55');
+      return;
+    }
+    if (!g.genPool || !g.world || !g.world.gen2) { cmdFail('找不到结构 ' + raw); return; }
+    ctx.say('正在查找 ' + raw + ' ...');
+    g.genPool.request({ type: 'locate', name, cx: Math.floor(pos[0]) >> 4, cz: Math.floor(pos[2]) >> 4, dim: g.dim || 'overworld' }, (m) => {
+      if (!m || !m.r) { g.ui.message('找不到结构 ' + raw, '#FF5555'); return; }
+      g.lastLocate = m.r;
+      g.ui.message(`最近的 minecraft:${m.r.name} 位于 [${m.r.x}, ~, ${m.r.z}]（距离 ${dist(m.r.x, m.r.z)} 格）`, '#55FF55');
+    });
+  },
+};
+CMD_RUN.tpdim = CMD_RUN.dimension = function (ctx, a) {
+  const d = { overworld: 'overworld', nether: 'nether', the_nether: 'nether', end: 'end', the_end: 'end' }[String(a[0] || '').replace(/^minecraft:/i, '').toLowerCase()];
+  if (!d) cmdFail('用法：/tpdim overworld|nether|end');
+  const g = this;
+  if (d === g.dim) cmdFail('你已经在这个维度了');
+  if (d === 'end') g.enterEndPortal();
+  else if (d === 'nether' || g.dim === 'nether') g.useNetherPortal();
+  else g.leaveEnd();
+  return true;
 };
 CMD_RUN.teleport = CMD_RUN.tp; CMD_RUN.tell = CMD_RUN.w = CMD_RUN.msg; CMD_RUN.experience = CMD_RUN.xp; CMD_RUN.gm = CMD_RUN.gamemode;
 const CMD_COLORS = { black: '#000000', dark_blue: '#0000AA', dark_green: '#00AA00', dark_aqua: '#00AAAA', dark_red: '#AA0000', dark_purple: '#AA00AA', gold: '#FFAA00', gray: '#AAAAAA',
@@ -595,7 +652,7 @@ function cmdExec(g, text, src) {
   const ctx = src ? { g, pos: [...src.pos], rot: src.rot || [0, 0], entity: src.entity || null, src, name: src.name, say: (m, color, always = false) => src.say(m, always) }
     : { g, pos: [...p.pos], rot: [p.yaw, p.pitch], entity: p, say: (m, color = '#AAAAAA', always = false) => { if (always || g.rule('send_command_feedback')) ui.message(m, color); } };
   const err = (m) => { if (src) src.fail(m); else ui.message(m, '#FF5555'); return false; };
-  if (!src && !g.cheats && !['help', 'seed', 'me', 'msg', 'tell', 'w', 'list', 'trigger', 'random'].includes(cmd) && !(self.CMD_FREE && CMD_FREE.has(cmd))) return err('未知或不完整的命令，错误见下\n…/' + cmd + '<--[此处]');
+  if (!src && !g.cheats && !['help', 'seed', 'me', 'msg', 'tell', 'w', 'list', 'trigger', 'random'].includes(cmd) && !(self.CMD_FREE && CMD_FREE.has(cmd))) return err('未知或不完整的命令，错误见下\n…/' + cmd + '<--[此处]\n（这个世界还没有开启「允许命令」：新建世界时把「允许命令」设为开）');
   const fn = CMD_RUN[cmd];
   if (!fn) return err(`未知或不完整的命令「${cmd}」。输入 /help 查看命令`);
   try { fn.call(g, ctx, a); return true; } catch (e) { if (e instanceof CmdError) return err(e.message); err('执行命令时出现意外错误：' + e.message); console.error(e); return false; }

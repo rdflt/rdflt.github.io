@@ -97,8 +97,9 @@ class TitleScreen extends MenuScreen {
     this.widgets = [
       { x: cx - 100, y: l, w: 200, h: 20, label: '单人游戏', onClick: () => singleGate(g, () => g.ui.open(new WorldListScreen(g)), this) },
       { x: cx - 100, y: l + 24, w: 200, h: 20, label: '多人游戏', gold: true, tip: ['服务器大厅：查看服务器上所有公开房间，点「进入」就加入', '没有公开房间就输入朋友的邀请码加入；房间用房主本机存档运行'], onClick: () => g.ui.open(new ServerLobbyScreen(g, this)) },
-      { x: cx - 100, y: l + 48, w: 98, h: 20, label: '皮肤和装饰', gold: true, tip: ['换皮肤（也可以用正版玩家的皮肤）、穿上原创披风、帽子和宠物'], onClick: () => g.ui.open(new WardrobeScreen(g, this)) },
-      { x: cx + 2, y: l + 48, w: 98, h: 20, label: '反馈问题', tip: ['遇到 bug、卡顿，或者有建议，发给我们'], onClick: () => g.ui.open(new FeedbackScreen(g, this, null)) },
+      { x: cx - 100, y: l + 48, w: 64, h: 20, label: '皮肤和装饰', gold: true, tip: ['换皮肤（也可以用正版玩家的皮肤）、穿上原创披风、帽子和宠物'], onClick: () => g.ui.open(new WardrobeScreen(g, this)) },
+      { x: cx - 34, y: l + 48, w: 64, h: 20, label: '公屏', gold: true, tip: ['公屏聊天、加好友、私聊、发图片表情包', '好友在线时还能看到 TA 正在玩的世界，点「加入」一起玩'], onClick: () => g.ui.open(new PublicChatScreen(g, this)) },
+      { x: cx + 32, y: l + 48, w: 64, h: 20, label: '反馈问题', tip: ['遇到 bug、卡顿，或者有建议，发给我们'], onClick: () => g.ui.open(new FeedbackScreen(g, this, null)) },
       { x: cx - 124, y: l + 96, w: 20, h: 20, icon: 'icon_language', tip: ['游戏说明'], onClick: () => g.ui.open(new HelpScreen(g, this)) },
       { x: cx - 100, y: l + 96, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
       { x: cx + 2, y: l + 96, w: 98, h: 20, label: '退出游戏', onClick: () => quitGame(g) },
@@ -281,7 +282,7 @@ class EditWorldScreen extends MenuScreen {
       { x: cx - 100, y: 101, w: 200, h: 20, label: '打开世界文件夹', ...no },
       { x: cx - 100, y: 125, w: 200, h: 20, label: () => (this.busy ? '正在备份…' : '进行备份（导出存档文件）'), tip: ['把这个世界导出成一个 .opusmc 存档文件', '只含已生成过的地形，体积很小'], onClick: () => this.backup() },
       { x: cx - 100, y: 149, w: 200, h: 20, label: '打开备份文件夹', ...no },
-      { x: cx - 100, y: 173, w: 200, h: 20, label: () => (this.restoring ? '正在恢复…' : '从存档恢复（覆盖这个世界）'), tip: ['读取 .opusmc / .guimc 备份文件，用它替换这个世界的全部内容', '（原来的进度会被覆盖）'], onClick: () => this.restore() },
+      { x: cx - 100, y: 173, w: 200, h: 20, label: () => (this.restoring ? '正在恢复…' : '从存档恢复（覆盖这个世界）'), tip: ['读取 .opusmc 备份文件，用它替换这个世界的全部内容', '（原来的进度会被覆盖）'], onClick: () => this.restore() },
       { x: cx - 100, y: u.h - 27, w: 98, h: 20, label: '保存', onClick: () => this.save() },
       { x: cx + 2, y: u.h - 27, w: 98, h: 20, label: '取消', onClick: () => this.back() },
     ];
@@ -294,7 +295,7 @@ class EditWorldScreen extends MenuScreen {
     const g = this.game;
     g.ui.hideInput();
     const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const inp = makeFileInput(iOS ? '' : '.opusmc,.guimc,application/octet-stream', () => { if (g.ui.screen === this) this.layout(); });
+    const inp = makeFileInput(iOS ? '' : '.opusmc,application/octet-stream', () => { if (g.ui.screen === this) this.layout(); });
     inp.onchange = async () => {
       const f = inp.files && inp.files[0];
       if (!f) return;
@@ -362,7 +363,7 @@ class CreateWorldScreen extends MenuScreen {
     super(game, null); this.parent = parent; this.tab = 0; this.from = from || null;
     this.name = from ? from.name : '新的世界'; this.seed = from ? String(from.seed) : '';
     this.mode = from ? (from.hardcore ? 'hardcore' : from.mode === 'creative' ? 'creative' : 'survival') : 'survival'; this.flat = from ? !!from.flat : false;
-    this.difficulty = from ? (from.difficulty ?? 2) : 2; this.cheats = from ? (from.cheats ?? true) : false;
+    this.difficulty = from ? (from.difficulty ?? 2) : 2; this.cheats = from ? (from.cheats ?? true) : true;
     this.structures = from ? from.structures !== false : true; this.bonus = from ? !!from.bonus : false;
   }
   layout() {
@@ -379,10 +380,10 @@ class CreateWorldScreen extends MenuScreen {
       const y = top(117), cw = cx - 105;
       this.field = { x: cx - 104, y: y + 13, w: 208, h: 20 }; this.fieldLabel = ['世界名称', y];
       W.push({ x: cw, y: y + 41, w: 210, h: 20, label: () => '游戏模式：' + MODES[this.mode][0], tip: [MODES[this.mode][1]],
-        onClick: () => { this.mode = { survival: 'hardcore', hardcore: 'creative', creative: 'survival' }[this.mode]; this.cheats = this.mode === 'creative'; this.layout(); } });
+        onClick: () => { this.mode = { survival: 'hardcore', hardcore: 'creative', creative: 'survival' }[this.mode]; if (this.mode === 'creative') this.cheats = true; this.layout(); } });
       W.push({ x: cw, y: y + 69, w: 210, h: 20, label: () => '难度：' + (hc ? '极限' : DIFF[this.difficulty][0]), enabled: !hc, tip: hc ? null : [DIFF[this.difficulty][1]], onClick: () => { this.difficulty = (this.difficulty + 1) % 4; this.layout(); } });
       W.push({ x: cw, y: y + 97, w: 210, h: 20, label: () => '允许命令：' + (this.cheats && !hc ? '开' : '关'), enabled: !hc, tip: ['例如/gamemode、/experience等命令'], onClick: () => { this.cheats = !this.cheats; } });
-      W.push({ x: cw, y: y + 125, w: 210, h: 20, label: () => (this.importing ? (this.importMsg || '正在导入…') : '导入备份存档（.opusmc）'), tip: ['读取之前导出的 .opusmc / .guimc 备份，', '作为一个新的世界导入，不会覆盖现有存档'], onClick: () => this.importSave() });
+      W.push({ x: cw, y: y + 125, w: 210, h: 20, label: () => (this.importing ? (this.importMsg || '正在导入…') : '导入备份存档（.opusmc）'), tip: ['读取之前导出的 .opusmc 备份，', '作为一个新的世界导入，不会覆盖现有存档'], onClick: () => this.importSave() });
       u.showInput(this.field.x + 4, this.field.y + 6, this.field.w - 8, 10, this.name, () => this.create(), { onInput: (v) => { this.name = v; }, onEsc: () => this.back(), max: 32 });
     } else if (this.tab === 1) {
       const y = top(117), cw = cx - 155;
@@ -410,7 +411,7 @@ class CreateWorldScreen extends MenuScreen {
     if (typeof SaveShare === 'undefined') { this.error = '导入功能不可用：这是旧版本文件，请用最新下载的 OpusMC'; return; }
     this.game.ui.hideInput();
     const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-    const inp = makeFileInput(iOS ? '' : '.opusmc,.guimc,application/octet-stream', () => { if (this.game.ui.screen === this) this.layout(); });
+    const inp = makeFileInput(iOS ? '' : '.opusmc,application/octet-stream', () => { if (this.game.ui.screen === this) this.layout(); });
     inp.onchange = async () => {
       const f = inp.files && inp.files[0];
       if (!f) return;
@@ -551,7 +552,7 @@ class OptionsListScreen extends MenuScreen {
       bt(() => '光影：' + FX_NAMES[s.shaders || 0] + (g.renderer.fx && !g.renderer.fx.ok ? '（不支持）' : ''), () => { if (g.renderer.fx && g.renderer.fx.ok) s.shaders = ((s.shaders || 0) + 1) % FX_NAMES.length; }, { tip: ['关 / 低 / 中 / 高 / 极限：实时阴影、水面反射、体积光等'] }),
       bt(() => '光影包：' + (typeof ShaderPacks !== 'undefined' && ShaderPacks.current() ? ShaderPacks.current().name : '内置'), () => { if (typeof ShaderPacksScreen !== 'undefined') g.ui.open(new ShaderPacksScreen(g, this)); }, { tip: ['导入单张画面后处理的 .fsh / .frag / .glsl，或 zip 里的 final.fsh', '完整的多缓冲 Java 光影包不能直接运行；会显示编译失败原因'] }),
       bt(() => '渲染分辨率：' + Math.round(s.resScale * 100) + '%', own(() => { s.resScale = s.resScale >= 1 ? 0.5 : s.resScale + 0.25; })),
-      sl(() => '渲染距离：' + s.renderDist + '个区块', (s.renderDist - 2) / 14, own(v => s.renderDist = Math.round(2 + v * 14)), true),
+      (() => { const rdLock = !!(window.OpusOfficialSurvivalLocked && window.OpusOfficialSurvivalLocked(g)); return sl(() => '渲染距离：' + (rdLock ? '4' : s.renderDist) + '个区块' + (rdLock ? '（常驻生存服固定）' : ''), rdLock ? 0 : (s.renderDist - 2) / 14, own(v => { if (!rdLock) s.renderDist = Math.round(2 + v * 14); }), true); })(),
       // vanilla: 10 - 260 in steps of 10, the top end is "unlimited"
       sl(fpsLabel, s.maxFps > 0 ? (s.maxFps - 10) / 250 : 1, v => { const f = Math.round(v * 25) * 10 + 10; s.maxFps = f >= 260 ? (s.maxFps === -1 ? -1 : -2) : f; }),
       bt(() => '垂直同步：' + onoff(s.vsync !== false), () => s.vsync = s.vsync === false, { tip: ['开：帧与显示器刷新同步，不撕裂', '关：帧率可超过刷新率（浏览器需带 --disable-gpu-vsync 启动才能显示出来）'] }),
@@ -602,6 +603,8 @@ class PauseScreen extends MenuScreen {
     // in a room the right of the fourth row is 房间…; the game mode (owner, members, administrators) gets a row of its
     // own under it - both sat on the same place and the mode button, first in the list, took every click (10-31)
     const room = !!(g.net && g.net.room), roomMode = room && (g.net.opLevel | 0) >= 2;
+    // 2.3.0：常驻生存服/本地房间的客人、没有权限的本地世界不能切模式（旁观可穿墙透视）
+    const canMode = (g.p2pGuest || (g.p2pHost && g.p2pHost.survivalHost)) ? false : (g.net ? (g.net.opLevel | 0) >= 2 : !!g.cheats);
     this.widgets = [
       { x: cx - 102, y, w: Companion.shown ? 150 : 204, h: 20, label: '回到游戏', onClick: () => g.ui.close() },
       // (the AI companion, companion.js - only where the service has it on)
@@ -610,10 +613,11 @@ class PauseScreen extends MenuScreen {
       { x: cx + 4, y: y + 24, w: 98, h: 20, label: '统计信息', onClick: () => g.ui.open(new StatsScreen(g, this)) },
       { x: cx - 102, y: y + 48, w: 98, h: 20, label: '游戏说明', onClick: () => g.ui.open(new HelpScreen(g, this)) },
       { x: cx + 4, y: y + 48, w: 98, h: 20, label: '反馈问题', tip: ['遇到 bug、卡顿，或者有建议，发给我们（会附上现在的画面）'], onClick: () => g.ui.open(new FeedbackScreen(g, this, feedbackShot(g))) },
-      room && !roomMode ? null : { x: roomMode ? cx - 102 : cx + 4, y: roomMode ? y + 96 : y + 72, w: roomMode ? 204 : 98, h: 20, label: () => '模式：' + MODE_NAMES[g.mode], enabled: !!g.cheats || !!g.net, tip: g.cheats || g.net ? ['生存 → 创造 → 旁观（也可按 F3 + F4）'] : ['需要开启“允许命令”'], onClick: () => g.requestMode(MODE_NEXT[g.mode]) },
+      room && !roomMode ? null : { x: roomMode ? cx - 102 : cx + 4, y: roomMode ? y + 96 : y + 72, w: roomMode ? 204 : 98, h: 20, label: () => '模式：' + MODE_NAMES[g.mode], enabled: canMode, tip: canMode ? ['生存 → 创造 → 旁观（也可按 F3 + F4）'] : ['常驻生存服/本地房间固定为生存模式，或当前世界没有开启“允许命令”'], onClick: () => g.requestMode(MODE_NEXT[g.mode]) },
       { x: cx - 102, y: y + 72, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
       g.net && g.net.room ? { x: cx + 4, y: y + 72, w: 98, h: 20, label: '房间…', tip: ['邀请朋友、看在场的玩家；房主可以踢人、封禁、禁言'], onClick: () => g.ui.open(new RoomScreen(g, this)) } : null,
       (!room && !g.p2pGuest) ? { x: cx - 102, y: y + 96, w: 204, h: 20, gold: !g.p2pHost, label: g.p2pHost ? '本地房间…' : '开本地房间', tip: g.p2pHost ? ['邀请码、在场的人、关闭房间'] : ['用这台设备当房主；朋友在标题的「多人游戏」里选中你的房间，或「直接连接」输入邀请码加入'], onClick: () => g.ui.open(g.p2pHost ? new LocalRoomStatusScreen(g, this) : new LocalRoomScreen(g, this)) } : null,
+      (!room && typeof CloudSlotsScreen !== 'undefined') ? { x: cx + 4, y: y + 120, w: 98, h: 20, label: '云存档', tip: ['把当前世界上传到云端（2 槽 × 25 MB）', '也可以下载云存档并导入为新世界'], onClick: () => { const logged = typeof Account !== 'undefined' && Account.loggedIn && typeof RoomService !== 'undefined' && RoomService.base(); if (!logged) { try { g.ui.message('云存档需要先登录账号', '#FFFF55'); g.ui.open(new LoginScreen(g, this)); } catch (e) { } return; } g.ui.open(new CloudSlotsScreen(g, this, g.worldMeta)); } } : null,
       { x: cx - 102, y: y + 120, w: 98, h: 20, label: '保存并退回', tip: ['保存存档，回到标题屏幕'], onClick: () => g.quitToTitle() },
     ].filter(Boolean);
     // 重叠自检：两个按钮占同一个矩形时，点击会只落到排在前面那个上
@@ -673,10 +677,11 @@ class DeathScreen extends MenuScreen {
     // (hardcore: saved dead, as vanilla leaves - back in, the death screen again, then only to watch. It respawned the
     // player first, and the world opened again with a live survival player: "极限模式死后点标题屏幕能复活")
     const toTitle = () => { if (g.hardcore && !g.net && !g.p2pGuest) { g.quitToTitle(); return; } g.player.health = 20; g.player.deathTime = 0; g.respawn(); g.quitToTitle(); };
+    const canSpectate = !g.p2pGuest && !(g.p2pHost && g.p2pHost.survivalHost) && (g.net ? (g.net.opLevel | 0) >= 2 : !!g.cheats);
     this.widgets = g.hardcore ? [
-      { x: cx - 100, y, w: 200, h: 20, label: '旁观世界', onClick: () => { g.respawn(); g.setMode('spectator', true); } },
-      { x: cx - 100, y: y + 24, w: 200, h: 20, label: '标题屏幕', onClick: toTitle },
-    ] : [
+      canSpectate ? { x: cx - 100, y, w: 200, h: 20, label: '旁观世界', onClick: () => { g.respawn(); g.requestMode('spectator'); } } : null,
+      { x: cx - 100, y: canSpectate ? y + 24 : y, w: 200, h: 20, label: '标题屏幕', onClick: toTitle },
+    ].filter(Boolean) : [
       { x: cx - 100, y, w: 200, h: 20, label: '重生', onClick: () => g.respawn() },
       { x: cx - 100, y: y + 24, w: 200, h: 20, label: '标题屏幕', onClick: toTitle },
     ];
@@ -794,10 +799,10 @@ function runCommand(g, text) {
   if (!text.startsWith('/')) { ui.message('<玩家> ' + text); return; }
   // (vanilla's syntax and most commands: cmdrun.js; /locate and /tpdim still here)
   // (把 cmdExec 的成败返回给调用方：鲸鲸的自动拆分 /fill 靠它判断某一步是否真的成功——原版出错只打红字并返回 false)
-  if (typeof cmdExec === 'function' && !/^\/(locate|tpdim|dimension)\b/.test(text)) return cmdExec(g, text);
+  if (typeof cmdExec === 'function' && !/^\/(tpdim|dimension)\b/.test(text)) return cmdExec(g, text);
   const [cmd, ...a] = text.slice(1).split(/\s+/);
   const err = (m) => ui.message(m, '#FF5555');
-  if (!g.cheats && !['help', 'seed', 'me', 'msg', 'tell', 'w', 'list', 'trigger'].includes(cmd)) return err('未知或不完整的命令，错误见下\n…/' + cmd + '<--[此处]');
+  if (!g.cheats && !['help', 'seed', 'me', 'msg', 'tell', 'w', 'list', 'trigger'].includes(cmd)) return err('未知或不完整的命令，错误见下\n…/' + cmd + '<--[此处]\n（这个世界还没有开启「允许命令」：新建世界时把「允许命令」设为开）');
   try {
     switch (cmd) {
       case 'help': ui.message('可用命令: /gamemode /time /weather /give /tp /summon /kill [@e[type=…]] /locate /tpdim /spawnpoint /seed /clear /xp', '#FFFF55'); break;

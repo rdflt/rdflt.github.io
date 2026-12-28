@@ -23,6 +23,25 @@
     try { var c = JSON.parse(root.localStorage.getItem(CFG_KEY) || '{}'); return (c && typeof c === 'object') ? c : {}; } catch (e) { return {}; }
   }
   function cfgSave(c) { try { root.localStorage.setItem(CFG_KEY, JSON.stringify(c)); return true; } catch (e) { return false; } }
+  // ---- 免费 AI：连接官方服务器并登录后自动启用，不再让玩家选择「服务器 AI」或配置 API ----
+  function accNow() { try { return (typeof Account !== 'undefined') ? Account : null; } catch (e) { return null; } }
+  function srvBase() { try { return (root.OpusServer && root.OpusServer.activeBase && root.OpusServer.activeBase()) || ''; } catch (e) { return ''; } }
+  function ensureServerAI() {
+    var A = accNow(), cur = cfgOf(), base = srvBase();
+    if (cur && cur.serverAI && base && A && A.token && cur.key === A.token && cur.base === base + '/api/ai/v1') return Promise.resolve('');
+    if (!base) return Promise.resolve((cur && cur.key && !cur.serverAI) ? '' : 'noserver');
+    if (!A || !A.token || !A.serverAccount || !A.serverAccount()) return Promise.resolve((cur && cur.key && !cur.serverAI) ? '' : 'login');
+    if (!root.OpusServer || !root.OpusServer.api) return Promise.resolve('notready');
+    return root.OpusServer.api('/api/ai/status', {}).then(function (st) {
+      if (!st || !st.on) return 'notready';
+      var ms = st.models || [], model = st.defaultModel || '';
+      if (!model && ms.length) model = (typeof ms[0] === 'string') ? ms[0] : ((ms[0] && ms[0].id) || '');
+      if (!model) return 'notready';
+      var ths = st.thinking || ['中'], th = ths.indexOf('中') >= 0 ? '中' : (ths[0] || '中');
+      cfgSave({ base: base + '/api/ai/v1', key: A.token, model: model, thinking: th, protocol: 'openai', serverAI: true, label: st.name || '免费 AI' });
+      return '';
+    }, function (e) { return (e && e.status === 401) ? 'login' : 'net'; });
+  }
 
   // ---- 1b. 数据域授权（scope）----
   // 玩家在聊天窗主动发起的对话默认只读 player / world / inventory 三个域；
@@ -45,9 +64,11 @@
   var SETTING_KEYS = ['fov', 'renderDist', 'sens', 'volume', 'gamma', 'guiScale', 'clouds', 'bobbing', 'advTooltips',
     'resScale', 'shaders', 'maxFps', 'vsync', 'graphics', 'dynRes'];
   var BAD_KEY = /(token|secret|password|passwd|cookie|session|account|email|phone|ipaddr|device|imei|macaddr|room|peer|saves?|存档|账号|密码|设备|房间)/i;
-  var STATIC_COMMANDS = ['help', 'seed', 'list', 'gamemode', 'defaultgamemode', 'difficulty', 'time', 'weather', 'give', 'clear',
-    'tp', 'summon', 'kill', 'effect', 'enchant', 'xp', 'setblock', 'fill', 'clone', 'gamerule', 'spawnpoint', 'setworldspawn',
-    'say', 'me', 'msg', 'tellraw', 'title', 'playsound', 'stopsound', 'particle', 'damage', 'ride', 'tag', 'random', 'locate'];
+  var STATIC_COMMANDS = ['help', 'seed', 'list', 'gamemode', 'gm', 'defaultgamemode', 'difficulty', 'time', 'weather', 'give', 'clear',
+    'tp', 'teleport', 'summon', 'kill', 'effect', 'enchant', 'xp', 'experience', 'setblock', 'fill', 'clone', 'gamerule', 'spawnpoint', 'setworldspawn',
+    'say', 'me', 'msg', 'tell', 'w', 'tm', 'tellraw', 'title', 'playsound', 'stopsound', 'particle', 'damage', 'ride', 'tag', 'random', 'locate',
+    'advancement', 'attribute', 'data', 'execute', 'function', 'scoreboard', 'team', 'trigger', 'spectate', 'spreadplayers', 'worldborder',
+    'item', 'place', 'loot', 'recipe', 'schedule', 'debug', 'return', 'tick', 'bossbar', 'setidletimeout', 'clearspawnpoint', 'datapack', 'tpdim', 'dimension'];
   var scopeState = { session: {}, remembered: {}, mode: 'once', need: [] };
 
   function isScope(name) { return SCOPE_IDS.indexOf(String(name === undefined || name === null ? '' : name)) >= 0; }
@@ -955,10 +976,12 @@
   var SYS = '你是《OpusMC+》里的游戏助手「鲸鲸」，用简洁、友好的中文回答，可以适当用颜文字。'
     + '只输出给玩家看的中文最终回答，不要输出思考过程、英文计划（如 **Preparing...**）或 Markdown 标题。'
     + '需要替玩家执行游戏命令时，把命令单独放一行、以 / 开头（例如 /time set day、/give @s apple 1），游戏会按原版命令直接执行；不要把命令写在句子里，也不要用文字描述命令代替命令本身：要执行就一定写出完整可执行的命令。'
-    + '只使用本游戏支持的原版命令：/help /seed /list /gamemode /defaultgamemode /difficulty /time /weather /give /clear /tp /teleport /summon /kill /effect /enchant /xp /setblock /fill /clone /gamerule /spawnpoint /setworldspawn /say /me /msg /tellraw /title /playsound /stopsound /particle /damage /ride /tag /random /locate。参数写法照 Minecraft 原版：/time set day、/give @s apple 1、/weather clear、/gamemode creative @s、/fill x1 y1 z1 x2 y2 z2 minecraft:air。坐标可以用绝对数字或 ~ 相对坐标；不确定坐标就先不写命令。'
+    + '只使用本游戏支持的原版命令（命令名和参数都照 Minecraft Java 原版）：/help /seed /list /gamemode /defaultgamemode /difficulty /time /weather /give /clear /tp /teleport /summon /kill /effect /enchant /xp /experience /setblock /fill /clone /gamerule /spawnpoint /setworldspawn /say /me /msg /tell /w /tm /tellraw /title /playsound /stopsound /particle /damage /ride /tag /random /locate /advancement /attribute /data /execute /function /scoreboard /team /trigger /spectate /spreadplayers /worldborder /item /place /loot /recipe /schedule /debug /return /tick /bossbar /setidletimeout /clearspawnpoint /datapack。参数写法照 Minecraft 原版：/time set day、/give @s apple 1、/weather clear、/gamemode creative @s、/fill x1 y1 z1 x2 y2 z2 minecraft:air。坐标可以用绝对数字或 ~ 相对坐标；不确定坐标就先不写命令。'
     + '严禁大范围方块命令：单条 /fill 或 /clone 的区域不得超过 200 格（例如 5×5×5 以内，坐标差每轴不超过 5）；玩家要清理、填充或建造更大范围时，必须拆成多次小范围命令，每次一处（例如一块 4×5×4），不要一条命令改几百上千格，否则会让游戏卡死。如果玩家明确要求一大片区域，可以写一条不超过 8000 格的普通 /fill（坐标用绝对数字或 ~，不要用 ^，不要用 hollow/outline），游戏会自动拆成小步依次执行；/clone 仍然绝不能超过 200 格。'
     + '本游戏不支持 #minecraft:logs 这类标签，/fill 只能用具体方块 ID（如 minecraft:oak_log、minecraft:oak_leaves），清空方块用 minecraft:air 或 air。'
     + '参数写法（照抄格式，把尖括号换成具体值）：/time set <day|night|noon|midnight|数字>；/weather <clear|rain>；/gamemode <survival|creative|spectator> [玩家]；/give <@s|玩家> <物品英文ID> [数量]；/tp <@s|玩家> <x> <y> <z>；/summon <生物英文ID>；/kill [@e[type=生物ID]]；/clear；/effect give <@s|玩家> <效果ID> [秒数] [等级]；/xp <数量> [@s|玩家]；/setblock <x> <y> <z> <方块ID>；/fill <x1> <y1> <z1> <x2> <y2> <z2> <方块ID> [replace|hollow|outline|keep|destroy]；/clone <x1> <y1> <z1> <x2> <y2> <z2> <目标x> <目标y> <目标z>；/gamerule <规则> <值>。玩家身上给物品优先用 /give @s <物品ID> <数量>。'
+    + '查找结构的原版写法是 /locate structure <结构ID>（例如 /locate structure minecraft:village_plains），structure 不能省略，也没有 /locate village_plains 这种写法；查找生物群系用 /locate biome <群系ID>。'
+    + '如果命令返回“未知或不完整的命令”并提示没有开启「允许命令」，说明这个存档没开允许命令：告诉玩家在「创建新的世界」里把「允许命令」设为开（新版本默认就是开）。'
     + '当前游戏状况：';
 
   var activeCancel = null;
@@ -971,7 +994,7 @@
       // 快速模式下玩家每说一句话都会走到这里：只在头几次提醒，别刷屏
       if (!quiet && warnedNoKey < 3) {
         warnedNoKey++;
-        g.ui.message('<' + Companion.name + '> 还没有配置 AI 接口：暂停菜单 → ' + Companion.name + ' → AI 接口设置…', '#FF8080');
+        g.ui.message('<' + Companion.name + '> 请先登录服务器账号，登录后会自动使用免费 AI', '#FF8080');
       }
       return Promise.resolve();
     }
@@ -1121,7 +1144,23 @@
   } catch (e) { }
 
   try {
-    Companion.say = function (g, text, echo, quiet) { return say(g, text, echo, quiet); };
+    function sayWithServer(g, text, echo, quiet) {
+      if (Companion.busy) return Promise.resolve();
+      return ensureServerAI().then(function (why) {
+        if (why) {
+          if (!quiet) {
+            var msg = why === 'login' ? ('<' + Companion.name + '> 请先登录服务器账号，登录后会自动使用免费 AI')
+              : why === 'net' ? ('<' + Companion.name + '> 免费 AI 连接失败，请检查网络后重试')
+              : why === 'noserver' ? ('<' + Companion.name + '> 请先连接服务器，登录后即可使用免费 AI')
+              : ('<' + Companion.name + '> 免费 AI 暂时不可用，请稍后再试');
+            try { g.ui.message(msg, '#FF8080'); } catch (e) { }
+          }
+          return;
+        }
+        return say(g, text, echo, quiet);
+      });
+    }
+    Companion.say = function (g, text, echo, quiet) { return sayWithServer(g, text, echo, quiet); };
     Companion.event = function () { return Promise.resolve(); };
     Companion.remember = function () { return Promise.resolve(); };
     // 「回复玩家发送的每条消息」（原版叫「快速模式」）：玩家在聊天框里说的每一句话都交给鲸鲸回答。
@@ -1141,56 +1180,50 @@
         lay.call(this);
         if (!this.widgets) return;
         var u = this.game.ui, cx = u.w / 2, self = this;
-        var logged = false; try { logged = typeof Account !== 'undefined' && !!Account.loggedIn; } catch (e) { logged = false; }
         var lab = function (w) { try { return String(typeof w.label === 'function' ? w.label() : w.label || ''); } catch (e) { return ''; } };
-        if (!logged) {
-          // 1.7.6 默认不登录：去掉原版的「登录」按钮，给「和鲸鲸聊天」+「完成」底行（用自己的 AI 不需要账号）
-          this.widgets = this.widgets.filter(function (w) { var l = lab(w); return l !== '登录' && l !== '完成' && l !== 'AI 接口设置…'; });
-          this.widgets.push(
-            { x: cx - 150, y: u.h - 30, w: 148, h: 20, gold: true, label: fitText('和' + Companion.name + '聊天', 140),
-              tip: ['进入世界后按 V 也能和' + Companion.name + '聊天', '用自己的 AI 接口，不需要登录服务器账号'],
-              onClick: function () {
-                try { self.game.ui.hideInput(); } catch (e) { }
-                var c = null; try { c = cfgOf(); } catch (e) { c = null; }
-                if (!c || !String(c.key || '').trim()) { self.openAiSettings(); return; }
-                if (self.game.state === 'play' && typeof CompanionChatScreen === 'function') self.game.ui.open(new CompanionChatScreen(self.game));
-                else self.say_note('进入世界后按 V 和' + Companion.name + '聊天', true);
-              } },
-            { x: cx + 2, y: u.h - 30, w: 148, h: 20, label: '完成', onClick: function () { self.back(); } }
-          );
-        } else {
-          this.widgets = this.widgets.filter(function (w) { return lab(w) !== 'AI 接口设置…'; });
-        }
+        // 玩家版：不再显示「AI 接口设置」「服务器 AI / 共用密钥」等配置入口；鲸鲸自动使用服务器免费 AI
+        this.widgets = this.widgets.filter(function (w) {
+          var l = lab(w);
+          if (l === '登录' || l === '完成' || l === 'AI 接口设置…' || l === '撤销鲸鲸改动' || l === '对话记录…' || l === '共用密钥…') return false;
+          if (/^和.*聊天$/.test(l)) return false;
+          return true;
+        });
         this.widgets.push(
-          { x: cx - 150, y: u.h - 56, w: 98, h: 20, label: 'AI 接口设置…', gold: true,
-            tip: ['用自己的 AI（DeepSeek / OpenAI 兼容 / Claude 原生）', '不限次数，按你的服务商计费；不需要登录'],
-            onClick: function () { this.openAiSettings(); }.bind(this) },
-          { x: cx - 50, y: u.h - 56, w: 98, h: 20, label: '撤销鲸鲸改动',
+          { x: cx - 150, y: u.h - 56, w: 148, h: 20, label: '撤销鲸鲸改动',
             tip: ['撤销鲸鲸上一次用命令改动的方块', '（/fill /clone /setblock；自动拆分的大 fill 一次就能撤销）'],
             onClick: function () { this.undoAi(); }.bind(this) },
-          { x: cx + 52, y: u.h - 56, w: 98, h: 20, label: '对话记录…',
+          { x: cx + 2, y: u.h - 56, w: 148, h: 20, label: '对话记录…',
             tip: ['查看最近的对话，可导出为文本或清空'],
-            onClick: function () { this.openAiHistory(); }.bind(this) }
+            onClick: function () { this.openAiHistory(); }.bind(this) },
+          { x: cx - 150, y: u.h - 30, w: 148, h: 20, gold: true, label: fitText('和' + Companion.name + '聊天', 140),
+            tip: ['登录服务器账号后自动使用免费 AI', '进入世界后按 V 也能和' + Companion.name + '聊天'],
+            onClick: function () {
+              try { self.game.ui.hideInput(); } catch (e) { }
+              var logged = false; try { logged = typeof Account !== 'undefined' && !!Account.loggedIn; } catch (e) { logged = false; }
+              if (!logged) {
+                if (typeof ServerAuthScreen === 'function') { self.game.ui.open(new ServerAuthScreen(self.game, self)); return; }
+                self.say_note('请先到「选项 → 服务器 → 账号登录」登录，免费 AI 会自动启用', true);
+                return;
+              }
+              if (self.game.state === 'play' && typeof CompanionChatScreen === 'function') self.game.ui.open(new CompanionChatScreen(self.game));
+              else self.say_note('进入世界后按 V 和' + Companion.name + '聊天', true);
+            }.bind(this) },
+          { x: cx + 2, y: u.h - 30, w: 148, h: 20, label: '完成', onClick: function () { this.back(); }.bind(this) }
         );
       };
-      // 1.7.6：原版 drawExtra 讲「登录后才能用」「全服免费每天 30 句」，离线版用自己的 AI 不是这样；
-      // 这里整段换成「自己的 AI」的真实说明（不需要登录；不限次数，按服务商计费）。
       CompanionScreen.prototype.drawExtra = function (ui) {
         var c = ui.ctx, cx = ui.w / 2;
         try { this.drawFields(ui); } catch (e) { }
-        var cfg0 = null; try { cfg0 = cfgOf(); } catch (e) { cfg0 = null; }
-        var hasKey = !!(cfg0 && String(cfg0.key || '').trim());
-        var model = String((cfg0 && cfg0.model) || 'deepseek-chat');
-        var lines = ['鲸鲸：会聊天、懂你在游戏里做什么的 AI 小伙伴'];
-        if (hasKey) lines.push('自己的 AI：' + fitText(model, Math.max(60, ui.w - 140)) + '（不限次数，按你的服务商计费）');
-        else lines.push('还没有配置自己的 AI：点下面「AI 接口设置…」填 API 地址和 Key');
-        lines.push('自己的 AI 不需要登录服务器账号；Key 只保存在本机（上传小数据才会上云）');
+        var logged = false; try { logged = typeof Account !== 'undefined' && !!Account.loggedIn; } catch (e) { logged = false; }
+        var lines = ['鲸鲸：免费 AI 伙伴，会聊天、懂你在游戏里做什么'];
+        if (logged) lines.push('已登录 ' + Account.name + ' · 免费 AI 自动启用');
+        else lines.push('登录服务器账号即可使用免费 AI（无需配置）');
+        lines.push('按 V 或在聊天框叫鲸鲸；可撤销改动、查看对话记录');
         lines.forEach(function (t, i) { Font.center(c, fitText(t, ui.w - 8), cx, 30 + i * 13, i === 1 ? '#7FE3FF' : '#A0A0A0'); });
-        if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 76, this.noteColor || '#A0A0A0');
+        if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, ui.h - 66, this.noteColor || '#A0A0A0');
       };
       CompanionScreen.prototype.openAiSettings = function () {
-        var g = this.game; try { g.ui.hideInput(); } catch (e) { }
-        if (typeof OpusAISettingsScreen === 'function') g.ui.open(new OpusAISettingsScreen(g, this));
+        this.say_note('免费 AI 会自动启用；请先登录服务器账号', true);
       };
       CompanionScreen.prototype.openAiHistory = function () {
         var g = this.game; try { g.ui.hideInput(); } catch (e) { }

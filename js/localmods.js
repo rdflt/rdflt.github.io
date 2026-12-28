@@ -5,7 +5,7 @@
 // 数据按 OpusMC.data / OpusMC.js 注册，代码按 OpusMC.code 注册，和官方内置模组走同一套。
 // ---------------------------------------------------------------------------
 (function () {
-  const KEY = 'guimc:localmods';
+  const KEY = 'opusmc:localmods';
   const ID = /^[a-z][a-z0-9_]{1,31}$/;
 
   function read() {

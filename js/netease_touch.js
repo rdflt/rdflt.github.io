@@ -18,6 +18,13 @@
   // 现在 tapMs 默认等于 holdMs，250~400ms 的按压按轻点处理（放置），不再有死区。
   const DEF = { holdMs: 400, tapMs: 400, movePx: 10 };
   const cfg = Object.assign({}, DEF);
+  // 当前有效操作模式：只有「摇杆/方向键 + 点击互动」才做屏幕点按拾取；摇杆+准星模式完全交回准星与攻击/交互按钮；
+  // 方向键+准星（拆分控制）没有拾取点，但轻点/长按屏幕任意处作用于中心准星目标。
+  function modeOf(g) {
+    try { return typeof touchEffectiveMode === 'function' ? touchEffectiveMode(g) : 'joystickTap'; } catch (e) { return 'joystickTap'; }
+  }
+  function tapPickOf(g) { const m = modeOf(g); return m === 'joystickTap' || m === 'dpadTap'; }
+  function pickAtCrosshair(g) { const m = modeOf(g); return m === 'dpadAim'; }
 
   // 读阈值：localStorage['opusmc-touch-ring'].holdMs / tapMs，没有则用默认值
   function readCfg() {
@@ -129,6 +136,7 @@
 
   // 拾取点是否仍然有效：没有手指 / 屏幕被关掉 / 非 play 状态 → 一律回落原实现
   function validPick(g) {
+    if (!tapPickOf(g)) { if (g.touchPick) g.touchPick = null; return null; }
     const pk = g.touchPick;
     if (!pk || !pk.dir) return null;
     if (g.state !== 'play' || (g.ui && g.ui.screen)) return null;
@@ -177,6 +185,8 @@
   function holdTick(tc, now) {
     const g = tc.g;
     if (!g || !tc.playing() || g.mode === 'spectator' || !g.player) return;
+    const m = modeOf(g);
+    if (m === 'joystickAim') return; // 准星模式：只有攻击/交互按钮，长按屏幕不挖
     const t = typeof now === 'number' ? now : performance.now();
     for (const s of tc.t.values()) {
       if (!s || s.kind !== 'look') continue;
@@ -196,6 +206,7 @@
   function drawTouch(ui) {
     const g = ui && ui.game;
     if (!g || g.state !== 'play' || ui.screen) return;
+    if (!tapPickOf(g)) return;
     const tc = ui.touch, c = ui.ctx;
     if (!tc || !tc.t || !c) return;
     const H = ui.h || 0;
@@ -272,8 +283,10 @@
         try {
           if (s && s.kind === 'look' && (!this.on || this.on())) {
             s.ntT0 = performance.now(); s.ntHold = false; s.ntMoved = false;
-            s.pick = makePick(this.g, s.x, s.y, s.ntT0);
-            this.g.touchPick = s.pick;
+            if (tapPickOf(this.g)) {
+              s.pick = makePick(this.g, s.x, s.y, s.ntT0);
+              this.g.touchPick = s.pick;
+            } else { s.pick = null; if (this.g.touchPick) this.g.touchPick = null; }
           }
         } catch (e) { }
         return r;
@@ -313,13 +326,19 @@
           if (s && s.kind === 'look') {
             handled = true;
             const g = this.g, t = performance.now(), t0 = s.ntT0 || s.t0;
+            const m = modeOf(g);
             if (s.ntHold) { try { g.mouseBtn[s.holdBtn] = false; } catch (e) { } }
             else if (!cancel && !s.ntMoved && t - t0 < cfg.tapMs && this.playing() && g.mode !== 'spectator') {
-              // 轻点：点在生物上（或当前目标就是生物）→ 攻击一次；否则使用 / 放置一次
-              const ent = pickEntity(g, s.pick) || g.targetEntity;
-              if (typeof this.click === 'function') this.click(ent ? 0 : 2);
-              // 拾取点再多活一 tick：这一下作用在点到的方块上，而不是准星上
-              if (s.pick && g.touchPick === s.pick) s.pick.untilTick = g.tickCount + 1;
+              if (m === 'joystickTap' || m === 'dpadTap') {
+                // 点按拾取：点在生物上（或当前目标就是生物）→ 攻击一次；否则使用 / 放置一次
+                const ent = pickEntity(g, s.pick) || g.targetEntity;
+                if (typeof this.click === 'function') this.click(ent ? 0 : 2);
+                // 拾取点再多活一 tick：这一下作用在点到的方块上，而不是准星上
+                if (s.pick && g.touchPick === s.pick) s.pick.untilTick = g.tickCount + 1;
+              } else if (m === 'dpadAim') {
+                // 拆分控制：轻点屏幕任意处，作用于中心准星对准的生物（攻击）或方块/空气（使用）
+                if (typeof this.click === 'function') this.click(g.targetEntity ? 0 : 2);
+              }
             }
             if (s.pick && g.touchPick === s.pick && s.pick.untilTick === undefined) g.touchPick = null;
             s.pick = null; s.ntHold = false; s.ntMoved = false; s.holding = false;

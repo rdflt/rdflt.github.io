@@ -53,6 +53,11 @@
   // 配了默认服务器（APK）：首次启动问「是否连接默认服务器」，之后不再打扰
   const savedCfg = L(KEY, null);
   const cfg = Object.assign({ v: 2, autoPrompt: false, enabled: false, url: '', local: null, defaultAsked: false }, savedCfg || {});
+  // 2.2.0：?server=<服务器地址> 临时指定本次打开的服务器（不写入本地配置；常驻生存服的房主页用它连自己的服务器）
+  try {
+    const _srv = new URLSearchParams(location.search).get('server');
+    if (_srv) { const _u = normUrl(_srv); if (/^https?:\/\//i.test(_u)) { cfg.enabled = true; cfg.url = _u; cfg.autoPrompt = false; cfg.defaultAsked = true; } }
+  } catch (e) { }
   // 2.0.1（B-009）：1.x 静态版旧配置里有 autoPrompt:true（且没有 v 标记），首次加载时一次性迁移为 false；
   // 2.0.3 静态版有默认 HTTPS 服务器后仍保留这次迁移（旧静态用户改由 DefaultServerScreen 询问一次是否连接）
   const migrateAutoPrompt = !!savedCfg && savedCfg.v !== 2 && savedCfg.autoPrompt === true;
@@ -292,7 +297,7 @@
   function go(screen, next) { try { screen.game.ui.hideInput(); } catch (e) { } screen.game.ui.open(next); }
   function openScreen(g, next) { try { g.ui.hideInput(); } catch (e) { } g.ui.open(next); }
 
-  // ---------- 首次启动：是否连接默认服务器（APK 默认连作者/服主配好的服务器） ----------
+  // ---------- 首次启动：是否连接默认服务器（APK 默认连服主自己的服务器 47.242.67.107:8780） ----------
   class DefaultServerScreen extends MenuScreen {
     constructor(game) { super(game, '默认服务器'); this.busy = false; this.err = ''; this.layout(); }
     layout() {
@@ -300,7 +305,7 @@
       this.widgets = [
         { x: cx - 110, y: y0, w: 220, h: 22, label: this.busy ? '正在连接…' : '连接默认服务器（推荐）', gold: true, enabled: !this.busy, onClick: () => this.connect() },
         { x: cx - 110, y: y0 + 28, w: 220, h: 22, label: '先不连接（单机游玩）', enabled: !this.busy, onClick: () => this.skip() },
-        { x: cx - 110, y: y0 + 56, w: 220, h: 22, label: '手动填写地址…', enabled: !this.busy, onClick: () => { OpusServer.cfg.defaultAsked = true; OpusServer.save(); openScreen(this.game, new ServerConfigScreen(this.game, new TitleScreen(this.game), { connect: true })); } },
+        { x: cx - 110, y: y0 + 56, w: 220, h: 22, label: '自建 / 局域网服务器…', enabled: !this.busy, onClick: () => { OpusServer.cfg.defaultAsked = true; OpusServer.save(); openScreen(this.game, new ServerConfigScreen(this.game, new TitleScreen(this.game), { custom: true })); } },
       ];
       this.note = this.busy ? '正在连接默认服务器…' : (this.err || '');
       this.noteColor = this.err ? '#FF8080' : '#FFFF55';
@@ -309,13 +314,12 @@
     drawExtra(ui) {
       const c = ui.ctx, cx = ui.w / 2, y = 30;
       const lines = [
-        '检测到默认服务器：',
-        DEFAULT_SERVER,
+        '已内置 OpusMC 官方服务器',
         '是否连接？',
-        '登录、联机、反馈问题、服务器 AI 需要连接服务器；',
-        '选「不连接」也能单机玩，之后可在「选项…」→「服务器…」里改。',
+        '登录、联机、云存档和免费 AI 需要连接服务器；',
+        '选「不连接」也能单机玩，之后可在「选项…」→「服务器…」里连接。',
       ];
-      lines.forEach((t, i) => Font.center(c, fitText(t, ui.w - 16), cx, y + i * 14, i === 1 ? '#FFE070' : '#C8C8C8'));
+      lines.forEach((t, i) => Font.center(c, fitText(t, ui.w - 16), cx, y + i * 14, i === 0 ? '#FFE070' : '#C8C8C8'));
       if (this.note) Font.center(c, fitText(this.note, ui.w - 16), cx, this.noteY != null ? this.noteY : ui.h - 10, this.noteColor || '#FFFF55');
     }
     async connect() {
@@ -350,12 +354,12 @@
     }
     drawExtra(ui) {
       const c = ui.ctx, cx = ui.w / 2, y = Math.max(70, ui_y0(ui));
-      Font.center(c, OpusServer.activeBase() ? ('当前服务器：' + fitText(OpusServer.activeBase(), Math.min(360, ui.w - 40))) : '当前：单机（没有连接服务器）', cx, y - 14, OpusServer.activeBase() ? '#A0E0A0' : '#A0A0A0');
+      Font.center(c, OpusServer.activeBase() ? '当前：已连接 OpusMC 服务器' : '当前：单机（没有连接服务器）', cx, y - 14, OpusServer.activeBase() ? '#A0E0A0' : '#A0A0A0');
     }
   }
   function ui_y0(u) { return Math.floor(u.h / 4 + 6); }
   // form fields + one-line note drawn by ourselves (FormScreen.drawFields puts the note at h-52, which collides on 400x240)
-  function psFields(s, ui) {
+  function psFields(s, ui, noNote) {
     const c = ui.ctx;
     for (const k in s.fields) {
       const r = s.fields[k];
@@ -363,55 +367,69 @@
       ui.nine(s.field === k ? 'text_field_hl' : 'text_field', r.x, r.y, r.w, r.h, 1);
       if (s.field !== k) Font.draw(c, String(s[k] || ''), r.x + 4, r.y + 6, '#E0E0E0');
     }
-    if (s.note) Font.center(c, fitText(s.note, ui.w - 12), ui.w / 2, s.noteY != null ? s.noteY : ui.h - 10, s.noteColor);
+    if (!noNote && s.note) Font.center(c, fitText(s.note, ui.w - 12), ui.w / 2, s.noteY != null ? s.noteY : ui.h - 10, s.noteColor);
   }
 
-  // ---------- 服务器地址配置 ----------
+  // ---------- 服务器连接（玩家只看到「官方服务器 / 自建服务器」，不显示具体地址） ----------
   class ServerConfigScreen extends FormScreen {
     constructor(game, parent, opts) {
       super(game, '服务器', parent);
-      this.url = OpusServer.cfg.url || DEFAULT_SERVER || 'http://127.0.0.1:8780';
+      this.custom = !!(opts && opts.custom) || !HAS_DEFAULT;
+      this.url = '';
       this.server = null; this.found = []; this._pick = 0; this.busy = ''; this.landisc = false;
-      // 1.7.6-fix: 不能只设 field='url' 不调 focus() —— 画布会把该字段留空（等 HTML input 显示），看起来地址框是空的
       this.field = null;
       this.layout();
-      if (OpusServer.activeBase()) this.test(false);
-      if (opts && opts.discover) this.discover();
+      if (!this.custom && OpusServer.activeBase()) this.test(false);
     }
     layout() {
-      const u = this.game.ui, cx = u.w / 2, w = Math.min(340, u.w - 30);
-      this.fields = {};
-      this.addField('url', cx - w / 2, 44, w, '服务器地址（IP:端口，例如 192.168.1.5:8780）', 80, (v) => v.replace(/[^A-Za-z0-9_.:\/\[\]-]/g, ''));
-      const y0 = 72, bw = Math.min(104, Math.floor((w - 8) / 3)), bx = cx - w / 2;
-      const W = (i, j, label, onClick, extra) => Object.assign({ x: bx + i * (bw + 4), y: y0 + j * 24, w: bw, h: 20, label, onClick }, extra || {});
-      this.widgets = [
-        W(0, 0, '测试并连接', () => { this.test(true); }, { gold: true }),
-        W(1, 0, '仅保存地址', () => { OpusServer.cfg.url = normUrl(this.url); OpusServer.cfg.enabled = true; OpusServer.sessionOff = false; OpusServer.save(); this.say('已保存：' + OpusServer.cfg.url); }),
-        W(2, 0, '自动搜索', () => this.discover(), { enabled: OpusServer.hasBridge() && !this.busy }),
-        W(0, 1, '默认地址', () => { this.url = DEFAULT_SERVER || 'http://127.0.0.1:8780'; this.layout(); this.say('已填默认地址：' + this.url); }),
-        W(1, 1, '随机地址', () => { this.url = 'http://192.168.' + (1 + Math.floor(Math.random() * 254)) + '.' + (2 + Math.floor(Math.random() * 253)) + ':' + (8780 + Math.floor(Math.random() * 4)); this.layout(); this.say('随机了局域网地址，按需修改'); }),
-        W(2, 1, OpusServer.cfg.autoPrompt ? '启动时询问：开' : '启动时询问：关', () => { OpusServer.cfg.autoPrompt = !OpusServer.cfg.autoPrompt; OpusServer.save(); this.layout(); }),
-        W(0, 2, '本机服务器', () => openScreen(this.game, new LocalServerScreen(this.game, this)), { enabled: OpusServer.hasBridge() }),
-        W(1, 2, '账号登录', () => openScreen(this.game, new ServerAuthScreen(this.game, this))),
-        W(2, 2, '服务器 AI', () => openScreen(this.game, new ServerAIScreen(this.game, this))),
-        W(0, 3, '服务器面板', () => openScreen(this.game, new ServerPanelScreen(this.game, this))),
-        W(1, 3, '断开服务器', () => { OpusServer.cfg.enabled = false; OpusServer.sessionOff = true; OpusServer.save(); this.server = null; this.layout(); this.say('已断开，回到单机模式'); }),
-        W(2, 3, '返回', () => this.back()),
-      ];
+      const u = this.game.ui, cx = u.w / 2, w = Math.min(340, u.w - 30), bx = cx - w / 2;
+      this.fields = {}; this.field = null;
+      const W = [];
+      if (this.custom) {
+        this.addField('url', bx, 44, w, '服务器地址（自建 / 局域网，例如 192.168.1.5:8780）', 80, (v) => v.replace(/[^A-Za-z0-9_.:\/\[\]-]/g, ''));
+        const y0 = 74, bw = Math.min(104, Math.floor((w - 8) / 3));
+        const B = (i, j, label, onClick, extra) => Object.assign({ x: bx + i * (bw + 4), y: y0 + j * 24, w: bw, h: 20, label, onClick, enabled: !this.busy }, extra || {});
+        W.push(
+          B(0, 0, '测试并连接', () => this.test(true), { gold: true }),
+          B(1, 0, '仅保存', () => { const v = normUrl(this.url); if (!v) { this.say('请填写服务器地址', true); return; } OpusServer.cfg.url = v; OpusServer.cfg.enabled = true; OpusServer.sessionOff = false; OpusServer.save(); this.say('已保存自建服务器地址'); }),
+          B(2, 0, '返回', () => { if (HAS_DEFAULT) { this.custom = false; this.url = ''; this.server = null; this.found = []; this.layout(); } else this.back(); }),
+          B(0, 1, '自动搜索', () => this.discover(), { enabled: !this.busy && OpusServer.hasBridge() })
+        );
+        if (OpusServer.hasBridge()) W.push(B(1, 1, '本机服务器', () => openScreen(this.game, new LocalServerScreen(this.game, this)), { enabled: !this.busy }));
+      } else {
+        W.push(
+          { x: bx, y: 64, w: w, h: 22, label: this.busy || '连接官方服务器（推荐）', gold: true, enabled: !this.busy, onClick: () => this.connectDefault() },
+          { x: bx, y: 92, w: w, h: 22, label: '账号登录', enabled: !this.busy, onClick: () => openScreen(this.game, new ServerAuthScreen(this.game, this)) },
+          { x: bx, y: 120, w: w, h: 22, label: '自建 / 局域网服务器…', enabled: !this.busy, onClick: () => { this.custom = true; this.url = ''; this.server = null; this.found = []; this.layout(); } },
+          { x: bx, y: u.h - 30, w: 98, h: 20, label: '返回', enabled: !this.busy, onClick: () => this.back() }
+        );
+        if (OpusServer.hasBridge()) {
+          W.splice(3, 0, { x: bx, y: 148, w: w, h: 22, label: '本机开服务器…', enabled: !this.busy, onClick: () => openScreen(this.game, new LocalServerScreen(this.game, this)) });
+        }
+      }
+      this.widgets = W;
     }
     submit() {
-      // 在地址框里按回车 = 测试并连接
       try { this.game.ui.hideInput(); } catch (e) { }
       this.field = null;
+      if (this.custom) this.test(true); else this.connectDefault();
+    }
+    connectDefault() {
+      if (this.busy || !DEFAULT_SERVER) return;
+      this.url = DEFAULT_SERVER;
       this.test(true);
     }
     async test(connect) {
-      this.busy = '测试中…'; this.layout();
+      if (this.busy) return;
+      const target = this.custom ? normUrl(this.url) : DEFAULT_SERVER;
+      if (!target) { this.say('请填写服务器地址', true); return; }
+      this.busy = '连接中…'; this.layout();
       try {
-        const j = await OpusServer.ping(this.url);
+        const j = await OpusServer.ping(target);
         this.server = j;
         if (connect) {
-          OpusServer.cfg.url = normUrl(this.url); OpusServer.cfg.enabled = true; OpusServer.sessionOff = false; OpusServer.save();
+          OpusServer.cfg.url = target; OpusServer.cfg.enabled = true; OpusServer.sessionOff = false; OpusServer.save();
+          this.url = target;
           this.say('已连接：' + (j.name || 'OpusMC 服务器') + ' · 玩家 ' + (j.players || 0) + '/' + (j.maxOnline || 0));
         } else this.say('已连接：' + (j.name || 'OpusMC 服务器'));
       } catch (e) { this.server = null; this.say(e.message || String(e), true); }
@@ -433,16 +451,27 @@
       }
     }
     drawExtra(ui) {
-      psFields(this, ui);
-      const cx = ui.w / 2, y = 170;
-      const s = this.server;
-      const lines = s ? [
-        '名称：' + (s.name || '-') + (s.motd ? '  （' + s.motd + '）' : ''),
-        '玩家：' + (s.players || 0) + ' / ' + (s.maxOnline || 0) + '   房间：' + (s.rooms || 0) + '   账号：' + (s.accounts || 0),
-        '版本：服务器 ' + (s.ver || '-') + ' · 游戏 ' + (s.game || '-') + (s.exe ? ' · Windows exe' : ' · APK 内置'),
-        s.ai && s.ai.enabled ? ('服务器 AI：已启用 · 型号 ' + (s.ai && s.ai.models ? s.ai.models.length : 0) + ' 个可选') : '服务器 AI：未启用',
-      ] : ['还没有连接服务器。填好地址点「测试并连接」。'];
-      lines.forEach((t, i) => Font.center(ui.ctx, fitText(t, ui.w - 12), cx, y + i * 13, s ? '#C8E8C8' : '#A0A0A0'));
+      if (this.custom) psFields(this, ui);
+      const cx = ui.w / 2, s = this.server;
+      if (!this.custom) {
+        const lines = [];
+        if (s) {
+          lines.push('已连接：' + (s.name || 'OpusMC 服务器'));
+          lines.push('在线玩家：' + (s.players || 0) + ' / ' + (s.maxOnline || 0) + (s.motd ? ' · ' + s.motd : ''));
+          let who = '未登录'; try { if (typeof Account !== 'undefined' && Account.serverAccount && Account.serverAccount()) who = '已登录 ' + Account.name; } catch (e) { }
+          lines.push('账号：' + who);
+        } else if (!OpusServer.activeBase()) lines.push('当前状态：未连接服务器');
+        else lines.push('正在读取服务器信息…');
+        lines.forEach((t, i) => Font.center(ui.ctx, fitText(t, ui.w - 12), cx, 180 + i * 13, '#B8D8F0'));
+        if (this.note) Font.center(ui.ctx, fitText(this.note, ui.w - 12), cx, ui.h - 10, this.noteColor || '#A0A0A0');
+      } else {
+        const lines = [];
+        if (this.server) lines.push('已连接：' + (this.server.name || 'OpusMC 服务器') + ' · 玩家 ' + (this.server.players || 0) + '/' + (this.server.maxOnline || 0));
+        else lines.push('自建 / 局域网服务器：填写地址后测试连接');
+        if (this.landisc) lines.push('正在搜索局域网服务器…');
+        lines.forEach((t, i) => Font.center(ui.ctx, fitText(t, ui.w - 12), cx, 130 + i * 13, '#B8D8F0'));
+        if (this.note) Font.center(ui.ctx, fitText(this.note, ui.w - 12), cx, ui.h - 10, this.noteColor || '#A0A0A0');
+      }
     }
   }
 
@@ -537,11 +566,14 @@
       super(game, '账号登录', p);
       this.next = n; this.offlineCb = off; this.pauses = false; this.titleY = 14;
       this.mode = (typeof Account !== 'undefined' && Account.serverAccount && Account.serverAccount()) ? 'in' : 'menu';
-      this.url = OpusServer.activeBase() || normUrl(OpusServer.cfg.url) || AUTH_DEFAULT;
+      this.url = OpusServer.activeBase() || AUTH_DEFAULT || '';
+      this.customServer = !AUTH_DEFAULT || !!(this.url && normUrl(this.url) !== AUTH_DEFAULT);
+      if (this.customServer && !AUTH_DEFAULT && this.url) this.url = '';
       this.name = ''; this.password = ''; this.code = ''; this.info = ''; this.shownCode = ''; this.busy = false; this.field = null;
       this.layout();
     }
     layout() {
+      const keep = this.field;
       const u = this.game.ui, cx = u.w / 2, W = Math.min(340, u.w - 24), bx = cx - W / 2;
       const logged = typeof Account !== 'undefined' && Account.serverAccount && Account.serverAccount();
       if (logged && this.mode === 'menu') this.mode = 'in';
@@ -562,24 +594,26 @@
       } else if (this.mode === 'password' || this.mode === 'code') {
         const isPw = this.mode === 'password';
         this.title = isPw ? '名称 + 密码登录' : '识别码登录';
-        this.addField('url', bx, 46, W, AUTH_DEFAULT ? '服务器地址（默认：我的服务器）' : '服务器地址（HTTPS，例如 https://mc.example.com）', 80, (v) => v.replace(/[^A-Za-z0-9_.:\/\[\]-]/g, ''));
+        if (this.customServer) this.addField('url', bx, 46, W, '服务器地址（自建 / 局域网）', 80, (v) => v.replace(/[^A-Za-z0-9_.:\/\[\]-]/g, ''));
+        const bw = Math.floor((W - 8) / 2);
+        const srvSw = AUTH_DEFAULT ? mk(bx, u.h - 30, bw, this.customServer ? '使用官方服务器' : '自建服务器…', () => this.toggleServer()) : null;
         if (isPw) {
           const nw = Math.min(156, W - 4);
           this.addField('name', bx, 88, nw, '账号名（3~16 位）', 16, (v) => v.replace(/[^A-Za-z0-9_]/g, '').slice(0, 16));
           this.addField('password', bx + nw + 8, 88, W - nw - 8, '密码（6~64 位）', 64);
-          const bw = Math.floor((W - 8) / 2);
           this.widgets = [
             mk(bx, 114, bw, '登录', () => this.do('login'), { gold: true }),
             mk(bx + bw + 8, 114, W - bw - 8, '注册新账号', () => this.do('register')),
-            mk(bx + (W - 98) / 2, u.h - 30, 98, '返回', () => this.toMenu()),
-          ];
+            srvSw || mk(bx, u.h - 30, W, '返回', () => this.toMenu()),
+            AUTH_DEFAULT ? mk(bx + bw + 8, u.h - 30, W - bw - 8, '返回', () => this.toMenu()) : null,
+          ].filter(Boolean);
         } else {
           this.addField('code', bx, 88, 156, '识别码（XXXX-XXXX-XXXX-XXXX）', 19, (v) => v.toUpperCase().replace(/[^A-Z0-9-]/g, '').slice(0, 19));
-          const bw = Math.floor((W - 8) / 2);
           this.widgets = [
             mk(bx, 114, bw, '识别码登录', () => this.do('code'), { gold: true }),
-            mk(bx + bw + 8, 114, W - bw - 8, '返回', () => this.toMenu()),
-          ];
+            srvSw || mk(bx + bw + 8, 114, W - bw - 8, '返回', () => this.toMenu()),
+            AUTH_DEFAULT ? mk(bx + bw + 8, u.h - 30, W - bw - 8, '返回', () => this.toMenu()) : null,
+          ].filter(Boolean);
         }
       } else {
         this.title = '服务器账号';
@@ -595,6 +629,17 @@
           mk(bx, 126, W, '复制识别码', () => this.copyCode(), { enabled: en && logged }),
         ];
       }
+      // A phone keyboard changes the viewport size → ui.resize() → layout(). Keep the field being edited
+      // alive instead of dropping its focus and making the next keystrokes go nowhere.
+      if (keep && this.mode !== 'menu' && this.mode !== 'in' && this.fields[keep]) this.focus(keep);
+    }
+    toggleServer() {
+      if (this.busy) return;
+      try { this.game.ui.hideInput(); } catch (e) { }
+      if (this.customServer) { this.customServer = false; this.url = AUTH_DEFAULT || ''; }
+      else { this.customServer = true; this.url = ''; }
+      this.field = null; this.note = ''; this.info = '';
+      this.layout();
     }
     toMenu() { this.mode = 'menu'; this.note = ''; this.info = ''; this.shownCode = ''; this.password = ''; this.code = ''; this.layout(); }
     skip() {
@@ -609,8 +654,9 @@
       if (this.mode === 'password') this.do('login'); else if (this.mode === 'code') this.do('code');
     }
     applyUrl() {
-      const u = normUrl(this.url);
-      if (!u) throw new Error('请填写服务器地址');
+      let u = '';
+      if (this.customServer) { u = normUrl(this.url); if (!u) throw new Error('请填写服务器地址'); }
+      else { u = normUrl(AUTH_DEFAULT); if (!u) throw new Error('当前没有可用服务器'); }
       OpusServer.cfg.url = u; OpusServer.cfg.enabled = true; OpusServer.sessionOff = false; OpusServer.save();
       this.url = u;
       return u;
@@ -671,7 +717,7 @@
         }
       } catch (e) {
         var msg = (e && e.message) || String(e);
-        if (/游戏正在更新中/.test(msg)) msg = '连不上服务器：请检查地址和端口是否正确（' + normUrl(this.url) + '）';
+        if (/游戏正在更新中/.test(msg)) msg = this.customServer ? '连不上服务器：请检查地址和端口是否正确' : '连不上服务器：请检查网络后重试';
         this.say(msg, true);
       }
       this.busy = false;
@@ -698,19 +744,22 @@
       const cx = ui.w / 2, logged = typeof Account !== 'undefined' && Account.serverAccount && Account.serverAccount();
       const lines = []; let y0 = 146, skipNote = false;
       if (this.mode === 'password' || this.mode === 'code') {
-        psFields(this, ui); skipNote = true;
-        lines.push(AUTH_DEFAULT ? '默认填我的服务器；也可以改成自己的服务器（https:// 或 http://）' : '请填写自己的服务器地址（HTTPS 页面请用 HTTPS，例如 https://mc.example.com）');
+        psFields(this, ui, true);
+        if (!this.customServer) Font.center(ui.ctx, fitText('使用官方服务器（自动连接，无需填写地址）', ui.w - 12), cx, 52, '#B8D8F0');
+        skipNote = true;
+        lines.push(this.customServer ? '请填写自建服务器地址（HTTPS 页面请用 HTTPS）' : '官方服务器已就绪，直接输入账号信息即可');
         lines.push(this.mode === 'code' ? '识别码在已登录设备的「账号 → 查看识别码」里找' : '账号名 3~16 位字母/数字/下划线，密码 6~64 位；没有账号点「注册新账号」');
+        if (this.note) Font.center(ui.ctx, fitText(this.note, ui.w - 12), cx, ui.h - 52, this.noteColor);
       } else if (this.mode === 'menu') {
         y0 = 30;
         lines.push('当前未登录（默认不登录）：单机 / 本地存档 / 皮肤披风都能直接用');
-        lines.push('登录后可联机、云存档（2 槽 × 25 MB）、上传/恢复小数据（账号和识别码存在服务器上）');
-        lines.push(AUTH_DEFAULT ? ('默认服务器：' + AUTH_DEFAULT) : '未配置默认服务器；登录需填写服务器地址（HTTPS 页面请用 HTTPS）');
+        lines.push('登录后可联机、云存档（2 槽 × 25 MB）和免费 AI');
+        lines.push(AUTH_DEFAULT ? '官方服务器已内置，无需填写地址' : '请填写自己的服务器地址后再登录');
       } else {
         y0 = 152;
         lines.push('当前账号：' + (Account.name || '?') + '  （服务器 #' + ((Account.data && Account.data.id) || '?') + '，外观/解锁默认全开）');
-        lines.push('服务器：' + (OpusServer.activeBase() || '（未连接）'));
-        lines.push('云端小数据 = 设置·皮肤披风·本地AI 配置（≤32KB）；世界存档在世界列表「云端」手动上传（2 槽 × 25 MB）');
+        lines.push('连接状态：已连接服务器 · 免费 AI 自动启用');
+        lines.push('云端小数据 = 设置·皮肤披风（≤32KB）；世界存档在世界列表「云端」手动上传（2 槽 × 25 MB）');
       }
       if (this.info) lines.push(fitText(this.info, ui.w - 12));
       lines.forEach((t, i) => Font.center(ui.ctx, fitText(t, ui.w - 12), cx, y0 + i * 13, '#B8D8F0'));
@@ -870,9 +919,7 @@
         this.addField('sName', bx, 84, w, '服务器名字', 40);
         this.addField('sMotd', bx, 112, w, '服务器公告（MOTD）', 80);
         W.push({ x: bx, y: 140, w: 90, h: 20, label: '保存设置', gold: true, enabled: !this.busy, onClick: () => this.saveCfg() });
-        // 1.7.11：在系统浏览器打开 HTTPS 管理控制台（在线更新/服务重启/账号管理/TOTP/备份/监控，仅 exe/云服务器提供）
-        if (this.st && this.st.exe) W.push({ x: bx, y: 168, w: w, h: 20, label: '在浏览器打开网页控制台（高级功能）', gold: true, onClick: () => this.openConsole(), tip: ['网页控制台提供：在线更新与自动回滚、服务重启、账号封禁/重置、TOTP 二次验证、备份恢复、监控告警', '会用系统浏览器打开 https://服务器:端口/admin（首次需在浏览器里信任自签证书）'] });
-        else W.push({ x: bx, y: 168, w: w, h: 20, label: '内置服务器暂无网页控制台（连接云服务器后可用）', enabled: false, onClick: () => { } });
+        // 2.3.0：网页控制台入口不对玩家展示（管理仍可在浏览器直接访问 /admin）；这里不再放任何控制台按钮
       }
       this.widgets = W;
     }
@@ -934,21 +981,6 @@
       this.act(async () => { await OpusServer.adminApi('ai', p); this.aiKey = ''; this.aiBase = ''; this.aiModels = ''; }, 'AI 配置已保存（Key 只留在服务器上）');
     }
     saveCfg() { this.act(() => OpusServer.adminApi('config', { name: String(this.sName || '').trim(), motd: String(this.sMotd || '').trim() }), '服务器设置已保存'); }
-    openConsole() {
-      const base = String(OpusServer.activeBase() || '').trim().replace(/\/+$/, '');
-      if (!base) { this.say('先连接服务器', true); return; }
-      if (!this.st || !this.st.exe) { this.say('内置服务器没有网页控制台，请连接云服务器/exe 服务器后使用', true); return; }
-      const url = base.replace(/^http:\/\//i, 'https://').replace(/\/+$/, '') + '/admin';
-      try {
-        if (window.NativeBridge && typeof window.NativeBridge.openExternal === 'function') {
-          window.NativeBridge.openExternal(url);
-          this.say('已在系统浏览器打开管理控制台（首次需信任自签证书）');
-          return;
-        }
-      } catch (e) { }
-      try { const w = window.open(url, '_blank'); if (w) { this.say('已在新标签页打开管理控制台'); return; } } catch (e) { }
-      this.say('无法自动打开浏览器，请手动访问：' + url, true);
-    }
     drawExtra(ui) {
       psFields(this, ui);
       const cx = ui.w / 2, s = this.st;
@@ -1027,7 +1059,7 @@
   } catch (e) { }
 
   // 2.0.1（B-001）：server_lobby.js 里直接 new ServerConfigScreen(...)，把类暴露到全局
-  try { window.ServerConfigScreen = ServerConfigScreen; } catch (e) { }
+  try { window.ServerConfigScreen = ServerConfigScreen; window.ServerAuthScreen = ServerAuthScreen; } catch (e) { }
 
   // ---------- 设置（选项）里的「服务器…」入口 ----------
   try {
@@ -1040,7 +1072,7 @@
         if (!w) return r;
         w.label = '服务器…';
         w.enabled = true;
-        w.tip = ['连接自建服务器、本机开服务器、局域网自动搜索', '账号登录、服务器 AI、服务器面板也在这里'];
+        w.tip = ['连接官方服务器、账号登录、自建 / 本机服务器'];
         w.onClick = () => { const g = this.game; g.ui.hideInput(); g.ui.open(new ServerConfigScreen(g, this)); };
       } catch (e) { }
       return r;

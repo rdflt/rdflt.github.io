@@ -612,3 +612,41 @@ class NewsEditScreen extends FormScreen {
     if (this.game.ui.screen === this) this.layout();
   }
 }
+
+// ---- the sign on the title screen (2.2.1: wired) ----
+// The board hangs beside the logo (signRect), swings, glows with a red "!" while there are unread announcements,
+// and a tap drops it into the screen (NewsScreen). The published list is fetched while the title screen is open
+// (at most once per 20 s), and an important announcement the player hasn't seen yet drops by itself, once.
+(() => {
+  if (typeof TitleScreen !== 'function' || typeof NewsBoard === 'undefined') return;
+  NewsBoard.load();
+  const lay = TitleScreen.prototype.layout, dx = TitleScreen.prototype.drawExtra, md = TitleScreen.prototype.mouseDown;
+  const auto = (sc) => {
+    try {
+      const g = sc.game, n = NewsBoard.autoItem();
+      if (!n || !g || g.ui.screen !== sc) return;
+      NewsBoard.autoDone(n);
+      NewsBoard.open(g, sc, true);
+    } catch (e) { }
+  };
+  TitleScreen.prototype.layout = function () {
+    lay.call(this);
+    NewsBoard.load();
+    const sc = this, now = performance.now();
+    if (NewsBoard.pending) { NewsBoard.pending.then(() => auto(sc)); return; }
+    if (!NewsBoard.lastFetch || now - NewsBoard.lastFetch > 20e3) NewsBoard.fetch(false, true).then(() => auto(sc));
+    else setTimeout(() => auto(sc), 0);
+  };
+  TitleScreen.prototype.drawExtra = function (ui) {
+    dx.call(this, ui);
+    try { NewsBoard.drawSign(ui, this.game, performance.now()); } catch (e) { }
+  };
+  TitleScreen.prototype.mouseDown = function (ui, mx, my, b) {
+    if (b === 0 && ui.hit(NewsBoard.hitRect(ui, this.game), mx, my)) {
+      try { Sound.init && Sound.init(); Sound.click && Sound.click(); } catch (e) { }
+      NewsBoard.open(this.game, this, false);
+      return;
+    }
+    return md.call(this, ui, mx, my, b);
+  };
+})();
