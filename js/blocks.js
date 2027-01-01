@@ -973,7 +973,8 @@ function itemIds(v) {
   const D = self.RECIPE_DATA; if (!D) return;
   const ids = itemIds;
   RECIPES.length = 0; for (const k in SMELTING) delete SMELTING[k];
-  for (const r of D.crafting) {
+  const recipes = D.crafting.concat([['s','enchanted_golden_apple',1,['GGG','GAG','GGG'],{G:'gold_block',A:'apple'}]]);
+  for (const r of recipes) {
     const res = ITEM_KEY[r[1]]; if (res === undefined) continue;
     if (r[0] === 's') {
       const keys = {}; let ok = true;

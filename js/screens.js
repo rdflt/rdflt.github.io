@@ -23,7 +23,16 @@ class ImportScreen extends MenuScreen {
   drawExtra(ui) {
     const c = ui.ctx, cx = ui.w / 2;
     let y = 44;
-    const line = (t, col = '#FFFFFF') => { Font.center(c, t, cx, y, col); y += 11; };
+    // 2.4.2: long stats/error lines were drawn past both edges on phones; wrap by actual pixel width, centred.
+    const maxW = Math.max(80, Math.min(340, ui.w - 12));
+    const line = (t, col = '#FFFFFF') => {
+      let s = String(t);
+      while (s.length) {
+        let n = s.length;
+        while (n > 1 && Font.width(s.slice(0, n)) > maxW) n--;
+        Font.center(c, s.slice(0, n), cx, y, col); y += 11; s = s.slice(n);
+      }
+    };
     if (this.error) { line('导入失败', '#FF5555'); y += 4; line(this.error, '#FFFFFF'); return; }
     const s = this.result ? this.result.stats : this.stats;
     if (!this.result) {
@@ -91,15 +100,30 @@ class LoadingScreen extends MenuScreen {
 
 // vanilla 26.x title screen (LogoRenderer / SplashRenderer positions); the live world replaces the panorama
 class TitleScreen extends MenuScreen {
-  constructor(game) { super(game, null); this.blurBg = false; this.bgDim = 0; this.splash = SPLASHES[(Math.random() * SPLASHES.length) | 0]; }
+  constructor(game) {
+    super(game, null); this.blurBg = false; this.bgDim = 0; this.splash = SPLASHES[(Math.random() * SPLASHES.length) | 0];
+    // 2.4.3: remember the most recent local world for the one-tap 「继续游戏」 row
+    this.recent = null;
+    try {
+      DB.listWorlds().then((w) => {
+        const list = (w || []).filter((x) => x && x.id && !x.remote).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+        this.recent = list[0] || null;
+        if ((this.recent && this.recent.id) !== (this._recentId || null)) { this._recentId = this.recent ? this.recent.id : null; if (this.game.ui.screen === this) this.layout(); }
+      }).catch(() => { });
+    } catch (e) { }
+  }
   layout() {
     const u = this.game.ui, cx = u.w / 2, l = Math.floor(u.h / 4 + 48), g = this.game;
+    const recent = this.recent;
     this.widgets = [
       { x: cx - 100, y: l, w: 200, h: 20, label: '单人游戏', onClick: () => singleGate(g, () => g.ui.open(new WorldListScreen(g)), this) },
       { x: cx - 100, y: l + 24, w: 200, h: 20, label: '多人游戏', gold: true, tip: ['服务器大厅：查看服务器上所有公开房间，点「进入」就加入', '没有公开房间就输入朋友的邀请码加入；房间用房主本机存档运行'], onClick: () => g.ui.open(new ServerLobbyScreen(g, this)) },
-      { x: cx - 100, y: l + 48, w: 64, h: 20, label: '皮肤和装饰', gold: true, tip: ['换皮肤（也可以用正版玩家的皮肤）、穿上原创披风、帽子和宠物'], onClick: () => g.ui.open(new WardrobeScreen(g, this)) },
-      { x: cx - 34, y: l + 48, w: 64, h: 20, label: '公屏', gold: true, tip: ['公屏聊天、加好友、私聊、发图片表情包', '好友在线时还能看到 TA 正在玩的世界，点「加入」一起玩'], onClick: () => g.ui.open(new PublicChatScreen(g, this)) },
-      { x: cx + 32, y: l + 48, w: 64, h: 20, label: '反馈问题', tip: ['遇到 bug、卡顿，或者有建议，发给我们'], onClick: () => g.ui.open(new FeedbackScreen(g, this, null)) },
+      // 2.4.3: four 48-wide buttons on one row (was 64-wide + a separate 200-wide 模组 row below):
+      // 皮肤和装饰 / 公屏 / 反馈问题 / 模组, leaving the row under it for 继续游戏.
+      { x: cx - 100, y: l + 48, w: 48, h: 20, label: '皮肤和装饰', gold: true, tip: ['换皮肤（也可以用正版玩家的皮肤）、穿上原创披风、帽子和宠物'], onClick: () => g.ui.open(new WardrobeScreen(g, this)) },
+      { x: cx - 48, y: l + 48, w: 48, h: 20, label: '公屏', gold: true, tip: ['公屏聊天、加好友、私聊、发图片表情包', '好友在线时还能看到 TA 正在玩的世界，点「加入」一起玩'], onClick: () => g.ui.open(new PublicChatScreen(g, this)) },
+      { x: cx + 4, y: l + 48, w: 48, h: 20, label: '反馈问题', tip: ['遇到 bug、卡顿，或者有建议，发给我们'], onClick: () => g.ui.open(new FeedbackScreen(g, this, null)) },
+      recent ? { x: cx - 100, y: l + 72, w: 200, h: 20, label: () => fitText('继续游戏：' + recent.name, 190), tip: ['直接进入最近玩过的世界：' + recent.name], onClick: () => singleGate(g, () => { if (this.recent) { this.game.ui.hideInput && this.game.ui.hideInput(); this.game.loadWorld(this.recent.id); } }, this) } : null,
       { x: cx - 124, y: l + 96, w: 20, h: 20, icon: 'icon_language', tip: ['游戏说明'], onClick: () => g.ui.open(new HelpScreen(g, this)) },
       { x: cx - 100, y: l + 96, w: 98, h: 20, label: '选项…', onClick: () => g.ui.open(new OptionsScreen(g, this)) },
       { x: cx + 2, y: l + 96, w: 98, h: 20, label: '退出游戏', onClick: () => quitGame(g) },
@@ -152,27 +176,40 @@ class WorldListScreen extends MenuScreen {
   constructor(game, selectId) {
     super(game, '选择世界'); this.titleY = 8; this.worlds = null; this.sel = -1; this.scroll = 0; this.filter = ''; this.icons = {}; this.selectId = selectId || null;
     // (storage that fails - blocked, full, a broken database: said, instead of 加载世界列表中 for ever)
-    DB.listWorlds().then(w => { this.worlds = w; if (this.selectId) this.sel = this.shown().findIndex(x => x.id === this.selectId); this.layout(); })
-      .catch((e) => { console.error(e); this.worlds = []; this.loadErr = '读取存档失败: ' + String(e && e.message || e); this.layout(); });
+    DB.listWorlds().then(w => {
+      this.worlds = w;
+      const sh = this.shown();
+      if (this.selectId) { const i = sh.findIndex(x => x.id === this.selectId); this.sel = i >= 0 ? i : (sh.length ? 0 : -1); }
+      else this.sel = sh.length ? 0 : -1; // 2.4.3: preselect the most recent world (DB lists by lastPlayed)
+      // 2.4.6: only lay out if still on this screen - a late read used to call showInput() on the title screen,
+      // leaving an invisible search box that stole the keyboard focus.
+      if (this.game.ui.screen === this) this.layout();
+    })
+      .catch((e) => { console.error(e); this.worlds = []; this.loadErr = '读取存档失败: ' + String(e && e.message || e); if (this.game.ui.screen === this) this.layout(); });
   }
   shown() { return (this.worlds || []).filter(w => !this.filter || w.name.toLowerCase().includes(this.filter.toLowerCase())); }
   layout() {
     const u = this.game.ui, cx = u.w / 2, g = this.game;
     const list = this.shown(), has = this.sel >= 0 && !!list[this.sel];
+    // 2.4.3: one compact toolbar at the top (返回 / 模组管理 on the left, search in the middle, 云存档 / 导入… on the
+    // right) instead of a search box squeezed against parked buttons; the bottom is two rows - 进入/创建 then
+    // 编辑/重建/删除 (删除 last) - so nothing covers the 4-row world list. 取消 is now the 返回 key (and Esc).
+    const rightLimit = u.w - 8, cloudX = rightLimit - 104;
+    const searchW = Math.max(64, Math.min(180, Math.max(0, 2 * (cloudX - 8 - cx))));
+    this.search = { x: Math.round(cx - searchW / 2), y: 22, w: searchW, h: 20 };
+    this.topRight = { cloudX, y: 22 };
     this.widgets = [
-      { x: cx - 154, y: u.h - 76, w: 150, h: 20, label: '导入原版存档（文件夹）', onClick: () => this.pick(true), tip: ['选择原版 Java 版存档的世界文件夹', '（里面有 level.dat），支持 1.18 及以上'] },
-      { x: cx + 4, y: u.h - 76, w: 150, h: 20, label: '导入原版存档（.zip）', onClick: () => this.pick(false), tip: ['选择打包成 .zip 的原版世界存档', '手机上请用这个'] },
+      { x: 4, y: 22, w: 44, h: 20, label: '返回', onClick: () => this.onEsc() },
+      { x: cloudX + 54, y: 22, w: 50, h: 20, label: '导入…', tip: ['导入原版 Java 版存档（文件夹 / .zip）'], onClick: () => { u.hideInput(); u.open(new WorldImportScreen(g, this)); } },
       { x: cx - 154, y: u.h - 52, w: 150, h: 20, label: '进入选中的世界', enabled: has, onClick: () => this.play() },
       { x: cx + 4, y: u.h - 52, w: 150, h: 20, label: '创建新的世界', onClick: () => g.ui.open(new CreateWorldScreen(g, this)) },
-      { x: cx - 154, y: u.h - 28, w: 72, h: 20, label: '编辑', enabled: has, onClick: () => g.ui.open(new EditWorldScreen(g, this, list[this.sel])) },
-      { x: cx - 76, y: u.h - 28, w: 72, h: 20, label: '删除', enabled: has, onClick: () => this.del() },
-      { x: cx + 4, y: u.h - 28, w: 72, h: 20, label: '重建', enabled: has, onClick: () => g.ui.open(new CreateWorldScreen(g, this, list[this.sel])) },
-      { x: cx + 82, y: u.h - 28, w: 72, h: 20, label: '取消', onClick: () => this.onEsc() },
+      { x: cx - 154, y: u.h - 28, w: 98, h: 20, label: '编辑', enabled: has, onClick: () => g.ui.open(new EditWorldScreen(g, this, list[this.sel])) },
+      { x: cx - 50, y: u.h - 28, w: 98, h: 20, label: '重建', enabled: has, onClick: () => g.ui.open(new CreateWorldScreen(g, this, list[this.sel])) },
+      { x: cx + 54, y: u.h - 28, w: 98, h: 20, label: '删除', enabled: has, onClick: () => this.del() },
     ];
-    this.listTop = 48; this.listBottom = u.h - 88; this.rowW = 270;
-    this.search = { x: cx - 100, y: 22, w: 200, h: 20 };
+    this.listTop = 48; this.listBottom = u.h - 64; this.rowW = 270;
     u.showInput(this.search.x + 4, this.search.y + 6, this.search.w - 8, 10, this.filter, () => { if (this.sel >= 0) this.play(); },
-      { onInput: (v) => { this.filter = v; this.sel = -1; this.scroll = 0; this.layout(); }, onEsc: () => this.onEsc(), max: 32 });
+      { onInput: (v) => { this.filter = v; this.scroll = 0; const sh = this.shown(); this.sel = sh.length ? 0 : -1; this.layout(); }, onEsc: () => this.onEsc(), max: 32 });
   }
   play() { const w = this.shown()[this.sel]; if (w) { this.game.ui.hideInput(); this.game.loadWorld(w.id); } }
   // the browser's file picker: a world folder, or a .zip of one
@@ -188,7 +225,20 @@ class WorldListScreen extends MenuScreen {
     const w = this.shown()[this.sel]; if (!w) return;
     const g = this.game;
     g.ui.open(new ConfirmScreen(g, '你确定要删除这个世界吗？', `“${w.name}”将会永久消失！（真的很久！）`, '删除', async (yes) => {
-      if (yes) { await DB.deleteWorld(w.id); this.worlds = await DB.listWorlds(); this.sel = -1; }
+      if (yes) {
+        const idx = this.sel;
+        try {
+          await DB.deleteWorld(w.id);
+          this.worlds = await DB.listWorlds();
+          const sh = this.shown();
+          // 2.4.6: keep the selection near where it was (deleting 2-3 worlds in a row no longer jumps to the top);
+          // storage errors used to leave the confirm screen stuck with no message.
+          this.sel = sh.length ? Math.min(Math.max(idx, 0), sh.length - 1) : -1;
+        } catch (e) {
+          console.error(e);
+          g.ui.message('删除失败: ' + String(e && e.message || e), '#FF5555');
+        }
+      }
       g.ui.open(this);
     }));
   }
@@ -196,7 +246,8 @@ class WorldListScreen extends MenuScreen {
     const c = ui.ctx, cx = ui.w / 2, top = this.listTop, bottom = this.listBottom;
     ui.listBackground(top, bottom);
     ui.nine('text_field_hl', this.search.x, this.search.y, this.search.w, this.search.h, 1);
-    if (!ui.input.value && document.activeElement !== ui.input) Font.draw(c, '搜索世界', this.search.x + 4, this.search.y + 6, '#707070');
+    // 2.4.3: keep the placeholder visible while the search box is focused (an empty focused box looked blank)
+    if (!ui.input.value) Font.draw(c, '搜索世界…', this.search.x + 6, this.search.y + 6, '#707070');
     if (DB.backend === 'memory') Font.center(c, '注意：当前浏览器禁止本地存储，存档在关闭页面后会丢失', cx, bottom + 2, '#FF5555');
     if (!this.worlds) { Font.center(c, '加载世界列表中', cx, top + 20, '#FFFFFF'); return; }
     if (this.loadErr) Font.center(c, fitText(this.loadErr, ui.w - 8), cx, top + 20, '#FF5555');
@@ -223,12 +274,12 @@ class WorldListScreen extends MenuScreen {
       }
       Font.draw(c, w.name, x0 + 35, y + 1, '#FFFFFF');
       const d = new Date(w.lastPlayed), pad = (n) => String(n).padStart(2, '0');
-      Font.draw(c, `${w.id} (${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())})`, x0 + 35, y + 12, '#808080');
+      // 2.4.2: players only need the date and mode here - the internal save id and format number looked like errors.
+      Font.draw(c, `最后游玩 ${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`, x0 + 35, y + 12, '#808080');
       let tx = x0 + 35;
       const part = (t, col) => { Font.draw(c, t, tx, y + 21, col); tx += Font.width(t); };
       if (w.hardcore) part('极限模式', '#FF0000'); else part(w.mode === 'creative' ? '创造模式' : w.mode === 'spectator' ? '旁观模式' : '生存模式', '#808080');
-      if (w.cheats ?? true) part(', 命令', '#808080');
-      part(', 26.2', '#808080');
+      if (w.cheats ?? true) part('，允许命令', '#808080');
     });
     c.restore();
     if (!list.length && this.filter) Font.center(c, '找不到匹配的世界', cx, top + 20, '#AAAAAA');
@@ -256,6 +307,25 @@ class WorldListScreen extends MenuScreen {
   onEsc() { this.game.ui.hideInput(); this.game.ui.open(new TitleScreen(this.game)); }
 }
 
+// 2.4.3: 导入原版存档 chooser - keeps the world list's top toolbar from overflowing (the two import buttons and
+// 取消 used to take two whole rows at the bottom, covering the list on a phone).
+class WorldImportScreen extends MenuScreen {
+  constructor(game, parent) { super(game, '导入原版存档'); this.parent = parent; this.titleY = 16; }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2, p = this.parent;
+    this.widgets = [
+      { x: cx - 120, y: Math.max(54, Math.floor(u.h / 2 - 42)), w: 240, h: 22, label: '导入原版存档（文件夹）', tip: ['选择原版 Java 版存档的世界文件夹', '（里面有 level.dat），支持 1.18 及以上'], onClick: () => { u.open(p); setTimeout(() => p.pick(true), 0); } },
+      { x: cx - 120, y: Math.max(54, Math.floor(u.h / 2 - 42)) + 28, w: 240, h: 22, label: '导入原版存档（.zip）', tip: ['选择打包成 .zip 的原版世界存档', '手机上请用这个'], onClick: () => { u.open(p); setTimeout(() => p.pick(false), 0); } },
+      { x: cx - 60, y: u.h - 28, w: 120, h: 20, label: '返回', onClick: () => u.open(p) },
+    ];
+    u.hideInput();
+  }
+  drawExtra(ui) {
+    Font.center(ui.ctx, fitText('支持原版 Java 版 1.18 及以上的世界存档', ui.w - 12), ui.w / 2, 42, '#A0A0A0');
+  }
+  onEsc() { this.game.ui.open(this.parent); }
+}
+
 // vanilla ConfirmScreen
 class ConfirmScreen extends MenuScreen {
   constructor(game, title, message, yesLabel, cb) { super(game, title); this.titleY = 70; this.message = message; this.yesLabel = yesLabel; this.cb = cb; }
@@ -278,7 +348,7 @@ class EditWorldScreen extends MenuScreen {
     this.field = { x: cx - 100, y: 53, w: 200, h: 20 };
     const no = { enabled: false, tip: ['网页版无法访问存档文件夹'] };
     this.widgets = [
-      { x: cx - 100, y: 77, w: 200, h: 20, label: '重置图标', enabled: !!this.world.icon, onClick: async () => { delete this.world.icon; delete this.parent.icons[this.world.id]; await DB.putWorld(this.world); this.layout(); } },
+      { x: cx - 100, y: 77, w: 200, h: 20, label: '重置图标', enabled: !!this.world.icon, onClick: async () => { const g = this.game; try { delete this.world.icon; delete this.parent.icons[this.world.id]; await DB.putWorld(this.world); } catch (e) { console.error(e); g.ui.message('保存失败: ' + String(e && e.message || e), '#FF5555'); } if (g.ui.screen === this) this.layout(); } },
       { x: cx - 100, y: 101, w: 200, h: 20, label: '打开世界文件夹', ...no },
       { x: cx - 100, y: 125, w: 200, h: 20, label: () => (this.busy ? '正在备份…' : '进行备份（导出存档文件）'), tip: ['把这个世界导出成一个 .opusmc 存档文件', '只含已生成过的地形，体积很小'], onClick: () => this.backup() },
       { x: cx - 100, y: 149, w: 200, h: 20, label: '打开备份文件夹', ...no },
@@ -288,7 +358,15 @@ class EditWorldScreen extends MenuScreen {
     ];
     u.showInput(this.field.x + 4, this.field.y + 6, this.field.w - 8, 10, this.name, () => this.save(), { onInput: (v) => { this.name = v; }, onEsc: () => this.back(), max: 32 });
   }
-  async save() { this.world.name = this.name.trim() || this.world.name; await DB.putWorld(this.world); this.back(); }
+  async save() {
+    if (this.saving) return;
+    const g = this.game; this.saving = true;
+    const oldName = this.world.name;
+    this.world.name = this.name.trim() || oldName;
+    try { await DB.putWorld(this.world); this.back(); }
+    catch (e) { console.error(e); this.world.name = oldName; g.ui.message('保存失败: ' + String(e && e.message || e), '#FF5555'); }
+    finally { this.saving = false; }
+  }
   restore() {
     if (this.restoring) return;
     if (typeof SaveShare === 'undefined') { this.game.ui.message('恢复功能不可用：这是旧版本文件，请用最新下载的 OpusMC', '#FF5555'); return; }
@@ -347,7 +425,7 @@ class EditWorldScreen extends MenuScreen {
     } catch (e) {
       console.error(e);
       g.ui.message('导出失败: ' + String(e && e.message || e) + '（请确认已进入该世界并生成过地形，或换浏览器重试）', '#FF5555');
-    } finally { this.busy = false; this.layout(); }
+    } finally { this.busy = false; if (g.ui.screen === this) this.layout(); }
   }
   back() { this.game.ui.hideInput(); this.game.ui.open(this.parent); }
   drawExtra(ui) {
@@ -490,7 +568,11 @@ class OptionsScreen extends MenuScreen {
     const u = this.game.ui, cx = u.w / 2, s = this.game.settings, g = this.game;
     const DIFF = ['和平', '简单', '普通', '困难'];
     const top = 61 + Math.floor((u.h - 33 - 61 - 116) / 2);
-    const sub = (i, label, make) => ({ x: i % 2 ? cx + 5 : cx - 155, y: top + Math.floor(i / 2) * 24, w: 150, h: 20, label, enabled: !!make, tip: make ? null : ['本复刻版暂不支持'], onClick: () => make && g.ui.open(make()) });
+    // 2.4.2: disabled rows said nothing about why (they looked broken) - name the feature as not supported here.
+    const sub = (i, label, make) => {
+      if (!make) label = label.replace(/…$/, '') + '（暂不支持）';
+      return { x: i % 2 ? cx + 5 : cx - 155, y: top + Math.floor(i / 2) * 24, w: 150, h: 20, label, enabled: !!make, tip: make ? null : ['本复刻版暂不支持'], onClick: () => make && g.ui.open(make()) };
+    };
     this.widgets = [
       { slider: true, x: cx - 155, y: 29, w: 150, h: 20, value: (s.fov - 30) / 80, label: () => '视场角：' + (Math.round(s.fov) === 70 ? '中' : Math.round(s.fov) === 110 ? '超广角' : Math.round(s.fov)), onChange: (v) => { s.fov = Math.round(30 + v * 80); g.applySettings(); g.saveSettings(); } },
       g.state === 'play'
@@ -541,7 +623,10 @@ class OptionsListScreen extends MenuScreen {
     // changing one of the options a preset sets makes the preset "custom"
     const own = (fn) => (v) => { s.preset = 'custom'; fn(v); };
     // (maxFps 0 is 60 on a 90/120 Hz phone or tablet, -1 the display's own rate there, -2 no cap at all - perf.js FramePacer.playLimit)
-    const fpsLabel = () => '最大帧率：' + (s.maxFps === -2 ? '无限制' : s.maxFps > 0 ? s.maxFps + ' fps' : s.maxFps !== -1 && this.game.pacer && this.game.pacer.auto60 ? '自动（60 fps）' : '无限制');
+    const fpsLabel = () => {
+      const P = g.pacer, hz = P ? P.hz : 60;
+      return '最大帧率：' + (s.maxFps === -2 ? '无限制' : s.maxFps > 0 ? s.maxFps + ' fps' : s.maxFps === -1 || !(P && P.auto60) ? '跟随屏幕（' + hz + ' fps）' : '自动（60 fps）');
+    };
     return [
       bt(() => '画质预设：' + (PRESET_NAMES[s.preset] || '自定义') + (s.preset === 'auto' && s.autoPreset ? '（' + PRESET_NAMES[s.autoPreset] + '）' : ''), () => {
         const order = ['auto', 'low', 'medium', 'high', 'ultra'];
@@ -562,7 +647,7 @@ class OptionsListScreen extends MenuScreen {
       bt(() => '界面尺寸：' + (s.guiScale || '自动'), () => { s.guiScale = (s.guiScale + 1) % 5; setTimeout(() => g.ui.resize(), 0); }),
       fsSupported() ? bt(() => '全屏：' + onoff(!!fsElement()), () => toggleFullscreen()) : bt('全屏：不支持', () => { }, { enabled: false, tip: ['这个浏览器不支持网页全屏'] }),
       bt(() => '视角摇晃：' + onoff(s.bobbing), () => s.bobbing = !s.bobbing),
-      bt('平滑光照：开', () => { }, { enabled: false }),
+      bt('平滑光照：始终开启', () => { }, { enabled: false, tip: ['本复刻版始终开启平滑光照与环境光遮蔽，没有关闭选项'] }),
       bt('复制性能报告', () => copyText(PerfMon.report(g, null, 0)).then(ok => g.ui.message(ok ? '性能报告已复制到剪贴板' : '无法写入剪贴板，报告已输出到浏览器控制台', '#FFFF55')),
         { tip: ['复制最近 240 帧的帧时间、内存和设备信息', '游戏中按 F3 + L 记录 10 秒的完整报告'] }),
     ];
@@ -676,7 +761,7 @@ class DeathScreen extends MenuScreen {
     const u = this.game.ui, cx = u.w / 2, y = Math.floor(u.h / 4 + 72), g = this.game;
     // (hardcore: saved dead, as vanilla leaves - back in, the death screen again, then only to watch. It respawned the
     // player first, and the world opened again with a live survival player: "极限模式死后点标题屏幕能复活")
-    const toTitle = () => { if (g.hardcore && !g.net && !g.p2pGuest) { g.quitToTitle(); return; } g.player.health = 20; g.player.deathTime = 0; g.respawn(); g.quitToTitle(); };
+    const toTitle = () => { if (g.hardcore && !g.net && !g.p2pGuest) { g.quitToTitle(); return; } g.player.health = 20; g.player.deathTime = 0; g.respawn(true); };
     const canSpectate = !g.p2pGuest && !(g.p2pHost && g.p2pHost.survivalHost) && (g.net ? (g.net.opLevel | 0) >= 2 : !!g.cheats);
     this.widgets = g.hardcore ? [
       canSpectate ? { x: cx - 100, y, w: 200, h: 20, label: '旁观世界', onClick: () => { g.respawn(); g.requestMode('spectator'); } } : null,
@@ -728,13 +813,13 @@ class HelpScreen extends MenuScreen {
 const HELP_PAGES = [
   { title: '基本操作', lines: ['W A S D|移动', '空格|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '左 Shift|潜行（不会从边缘掉落）/ 飞行下降', '左 Ctrl 或 双击 W|疾跑', '鼠标移动|转动视角', '鼠标左键|挖掘方块 / 攻击生物（按住持续挖掘）', '鼠标右键|放置方块 / 使用物品 / 打开容器 / 吃东西 / 拉弓', '鼠标中键|选取方块', '滚轮 / 1-9|切换快捷栏', 'E|打开物品栏', 'Q|丢弃物品 (Ctrl+Q 丢弃一组)', 'F1 / F3 / F5|隐藏界面 / 调试信息 / 切换视角', 'T 或 /|打开聊天与命令', 'Esc|游戏菜单（暂停）'] },
   { title: '物品栏操作', lines: ['左键|拿起 / 放下整组物品', '右键|拿起一半 / 放下一个', 'Shift + 左键|快速移动物品', '按住左键拖动|在多个格子之间平均分配', '按住右键拖动|每个格子放一个', '双击|收集同类物品', '悬停 + 数字键|与快捷栏交换', '悬停 + Q|丢弃物品', '', '创造模式物品栏：点击顶部标签切换分类，', '滚轮滚动；最后一个标签可以搜索物品。', '把物品放到右下角的 X 格可以删除。'] },
-  { title: '触屏操作', lines: ['（选项 → 控制… → 触屏操作；手机和平板默认开启）', '左半屏|移动热区：按下时才出现摇杆，拖动即移动', '左下 ▼|潜行（点一下切换）', '右下上箭头键|跳跃 / 游泳上浮 / (创造) 双击切换飞行', '右下下箭头键|潜行；飞行时为下降', '右侧绿色运动模式键|移动 / 疾跑 / 潜行 三态切换并锁定', '顶部三个键|菜单 / 折叠（切换视角）/ 举报', '左侧两个小键|聊天 / 表情（快捷聊天）', '在屏幕上拖动|转动视角', '轻点|放置方块 / 使用物品 / 攻击点到的生物 / 与方块互动', '按住不动|挖掘点到的方块（手持食物、弓等则为使用）', '点 / 按住快捷栏|选择 / 丢弃整组物品', '快捷栏右侧 …|打开物品栏', '物品栏里|点击=左键，长按=右键，双击=快速移动'] },
-  { title: '生存入门', lines: ['1. 徒手撸树获得原木，合成木板（在物品栏 2x2 合成格）', '2. 4 个木板合成工作台，右键打开 3x3 合成', '3. 木板竖放 2 个合成木棍，制作木镐', '4. 挖石头获得圆石，制作石镐、熔炉', '5. 煤炭 + 木棍合成火把，照亮洞穴防止怪物生成', '6. 用熔炉把粗铁冶炼成铁锭，制作铁镐与铁甲', '7. 铁镐可以挖掘钻石矿（在 Y<16 的深层）', '', '饥饿值不足时无法疾跑、不能回血，记得吃东西！', '夜晚会生成僵尸、骷髅、苦力怕和蜘蛛。', '摔落、溺水、岩浆、仙人掌都会造成伤害。', '按 Esc → 进度 查看你的成就目标。'] },
+  { title: '触屏操作', lines: ['切换模式|暂停 → 触控设置 → 操作模式（4 种可选）', '点击互动|摇杆 / 方向键 + 点击：没有准星，轻点目标即用', '准星瞄准|摇杆 / 方向键 + 准星：右侧出现攻击 / 使用按钮', '移动|左下摇杆或方向键；方向键四角可斜走', '疾跑|摇杆推到底保持一下 / 双击 ▲，或点右下疾跑键', '转视角|在屏幕空白处拖动', '跳跃|右下 ↑ 键；创造模式双击切换飞行', '潜行 / 下降|点潜行键（方向键模式可点中间 ■）；飞行时下降', '轻点生物|能交互就交互（上船 / 村民），不能交互则攻击', '轻点方块|放置方块 / 使用物品 / 与方块互动', '按住屏幕|挖掘点到的方块（手持食物、弓等则为使用）', '顶部按钮|暂停 / 切换视角 / 举报（居中排列）', '左侧按钮|聊天 / 快捷聊天 / AI 伙伴（开小地图时在地图下方）', '快捷栏|点选；按住丢一组；右侧背包键打开物品栏', '物品栏|点击=左键，长按=右键，双击=快速移动；底部 X 删除', '聊天框|在左右按键中间；「/」输入命令，「发送」发送'] },
+  { title: '生存入门', lines: ['1. 徒手撸树获得原木，合成木板（在物品栏 2x2 合成格）', '2. 4 个木板合成工作台，打开 3x3 合成（电脑右键 / 手机轻点）', '3. 木板竖放 2 个合成木棍，制作木镐', '4. 挖石头获得圆石，制作石镐、熔炉', '5. 煤炭 + 木棍合成火把，照亮洞穴防止怪物生成', '6. 用熔炉把粗铁冶炼成铁锭，制作铁镐与铁甲', '7. 铁镐可以挖掘钻石矿（在 Y<16 的深层）', '', '饥饿值不足时无法疾跑、不能回血，记得吃东西！', '夜晚会生成僵尸、骷髅、苦力怕和蜘蛛。', '摔落、溺水、岩浆、仙人掌都会造成伤害。', '按 Esc → 进度 查看你的成就目标。'] },
   { title: '常用配方', lines: ['工作台|4 木板 (2x2)', '木棍|2 木板竖放', '镐|上排 3 材料 + 中间竖放 2 木棍', '斧 / 锹 / 剑 / 锄|同原版摆法', '熔炉|8 圆石围一圈', '箱子|8 木板围一圈', '火把|煤炭/木炭 在 木棍 上方', '面包|3 小麦横排', 'TNT|火药与沙子交错 (5 火药 + 4 沙子)', '床|3 羊毛 + 3 木板，夜晚右键睡觉跳过黑夜', '弓 / 箭|木棍+线 / 燧石+木棍+羽毛', '桶|3 铁锭 V 形；可装水和熔岩', '盔甲|皮革/铁/钻石，同原版摆法', '其他: 楼梯、台阶、门、梯子、书架、砖块…'] },
-  { title: '玩法机制', lines: ['• 平滑光照与环境光遮蔽，火把/荧石/熔岩发光', '• 真实的水与熔岩流动，水遇熔岩生成黑曜石/圆石', '• 沙子与沙砾会受重力下落', '• TNT 与苦力怕爆炸可以破坏地形并连锁引爆', '• 用锄头耕地、种小麦，骨粉催熟；树苗可以长成树', '• 用剪刀剪羊毛，用小麦/种子/胡萝卜引诱并繁殖动物', '• 熔炉冶炼矿石与烹饪食物，获得经验', '• 昼夜循环、月相、星空、云层、雨雪天气；床可跳过夜晚', '• 多种生物群系：平原、森林、桦木林、针叶林、', '  雪原、沙漠、山地、海洋、河流、沙滩', '• 世界自动保存，可在主菜单管理多个存档', '• 三个维度：主世界、下界、末地（各自独立保存）', '• 使用原版音效（声音来自对应方向和距离）', '• 两个箱子并排放置会合成大型箱子（潜行放置则不合并）', '• 选项 → 光影：关 / 低 / 中 / 高 / 极限（实时阴影、水面反射等）'] },
+  { title: '玩法机制', lines: ['• 平滑光照与环境光遮蔽，火把/荧石/熔岩发光', '• 真实的水与熔岩流动，水遇熔岩生成黑曜石/圆石', '• 沙子与沙砾会受重力下落', '• TNT 与苦力怕爆炸可以破坏地形并连锁引爆', '• 用锄头耕地、种小麦，骨粉催熟；树苗可以长成树', '• 用剪刀剪羊毛，用小麦/种子/胡萝卜引诱并繁殖动物', '• 熔炉冶炼矿石与烹饪食物，获得经验', '• 昼夜循环、月相、星空、云层、雨雪天气；床可跳过夜晚', '• 多种生物群系：平原、森林、桦木林、针叶林、', '  雪原、沙漠、山地、海洋、河流、沙滩', '• 世界自动保存，可在主菜单管理多个存档', '• 三个维度：主世界、下界、末地（各自独立保存）', '• 使用原版音效（声音来自对应方向和距离）', '• 两个箱子并排放置会合成大型箱子（潜行放置则不合并）', '• 选项 → 视频设置 → 光影：关 / 低 / 中 / 高 / 极限（实时阴影、水面反射等）'] },
   { title: '通关路线', lines: ['1. 准备铁装备、弓箭、食物，挖到钻石做钻石镐', '2. 用钻石镐挖 10 块以上黑曜石（水浇在熔岩源上）', '3. 黑曜石搭 4x5 门框，打火石点燃 → 进入下界', '4. 在下界找到下界要塞（暗红色砖块的桥与走廊）', '5. 击杀烈焰人获得烈焰棒 → 合成烈焰粉', '6. 击杀末影人获得末影珍珠（别盯着它的眼睛看！）', '7. 末影珍珠 + 烈焰粉 = 末影之眼（准备 12 个以上）', '8. 回主世界向空中扔末影之眼，它会飞向要塞方向', '9. 在眼睛掉落处往下挖，找到要塞里的末地传送门', '10. 把末影之眼放进 12 个框架，跳进传送门', '11. 用弓箭射掉黑曜石柱顶的末地水晶（会治疗末影龙）', '12. 末影龙停在中央传送门上时攻击它的头部', '13. 击败末影龙后跳进返回传送门 → 终末之诗 → 通关！'] },
   { title: '下界与末地', lines: ['• 下界：没有昼夜和水，水会蒸发，床会爆炸', '  坐标与主世界 1:8 对应，传送门会自动建造或连接', '• 恶魂：远程发射火球，用剑或拳头可以把火球打回去', '• 烈焰人：三连发小火球，会点燃你；要塞里有刷怪笼', '• 僵尸猪灵：中立，攻击一只会让附近的同伴一起围攻', '• 岩浆怪：会分裂；末影人：直视会激怒，遇水瞬移', '• 末影珍珠：右键投掷后传送到落点，受到 5 点伤害', '• 末地：床同样会爆炸；掉进虚空会死亡', '• 末影龙 200 生命值：盘旋、俯冲、喷射龙息火球，', '  停在传送门上时喷吐龙息（站在紫雾里会持续掉血）', '• 头部受到全额伤害，身体和翅膀只受到约 1/4 伤害', '• 末地水晶爆炸威力很大，不要近战打它！'] },
-  { title: '村庄与结构', lines: ['• 原版地形的世界会生成原版结构：五种风格的村庄、', '  掠夺者前哨站、古城、试炼密室、古迹废墟、沙漠神殿、', '  丛林神庙、沼泽小屋、雪屋、沉船、海底废墟、', '  废弃传送门、废弃矿井、埋藏的宝藏；下界有堡垒遗迹、', '  下界要塞与下界化石', '• 结构里的箱子按原版战利品表生成物品', '• 无业村民会认领附近的工作站（堆肥桶→农民、', '  讲台→图书管理员、高炉→盔甲匠…）', '• 右键有职业的村民打开交易界面：点左侧的交易，', '  材料会自动放好，取走右侧物品即完成交易', '• 交易让村民升级（新手→大师）并解锁新交易', '• 铁傀儡守护村庄，会攻击附近的敌对生物', '• /locate village 查找最近的村庄（或其他结构名）'] },
+  { title: '村庄与结构', lines: ['• 原版地形的世界会生成原版结构：五种风格的村庄、', '  掠夺者前哨站、古城、试炼密室、古迹废墟、沙漠神殿、', '  丛林神庙、沼泽小屋、雪屋、沉船、海底废墟、', '  废弃传送门、废弃矿井、埋藏的宝藏；下界有堡垒遗迹、', '  下界要塞与下界化石', '• 结构里的箱子按原版战利品表生成物品', '• 无业村民会认领附近的工作站（堆肥桶→农民、', '  讲台→图书管理员、高炉→盔甲匠…）', '• 电脑右键 / 手机轻点有职业的村民打开交易：点左侧的交易，', '  材料会自动放好，取走右侧物品即完成交易', '• 交易让村民升级（新手→大师）并解锁新交易', '• 铁傀儡守护村庄，会攻击附近的敌对生物', '• /locate village 查找最近的村庄（或其他结构名）'] },
   { title: '命令 (按 T 或 /)', lines: ['/gamemode creative|survival|切换游戏模式', '/time set day|night|noon|<数值>|设置时间', '/weather clear|rain|设置天气', '/give <物品英文名> [数量]|给予物品，如 /give ender_eye 12', '/tp <x> <y> <z>|传送', '/summon <生物>|生成生物，如 blaze ghast ender_dragon', '/kill|自杀', '/kill @e[type=<生物>]|清除指定实体，如 ender_dragon', '/locate <结构>|查找结构，如 village stronghold fortress', '/tpdim overworld|nether|end|直接前往某个维度', '/spawnpoint|设置重生点为当前位置', '/seed|显示世界种子', '/clear|清空物品栏', '/xp <数量>|获得经验'] },
 ];
 
@@ -744,15 +829,26 @@ class ChatScreen extends MenuScreen {
   // vanilla's ChatScreen.mouseScrolled; there was no scrolling at all (players' feedback 2026-10-31)
   wheel(ui, dy) { ui.chatOff = clamp((ui.chatOff || 0) - Math.sign(dy) * (ui.wheelShift ? 1 : 7), 0, Math.max(0, ui.chatRowCount() - 20)); ui.wheelShift = false; }
   layout() {
-    const u = this.game.ui, send = (v) => { u.close(); if (v.trim()) { this.hist.push(v); runCommand(this.game, v.trim()); } };
+    const u = this.game.ui, send = (v) => { u.close(); if (String(v || '').trim()) { this.hist.push(v); runCommand(this.game, v.trim()); } };
     // (on a touch screen a 发送 button at the end of the line, and the keyboard's return key reads 发送: iOS players
     // found no way to send - feedback 2026-11-01 12:58)
-    const tb = navigator.maxTouchPoints > 0 || (typeof touchOn === 'function' && touchOn(this.game)), bw = tb ? 34 : 0;
-    this.widgets = tb ? [{ x: u.w - 2 - bw, y: u.h - 15, w: bw, h: 14, label: '发送', onClick: () => send(u.input.value) }] : [];
+    // 2.4.3: touch bar is 22 px tall so 发送 and the new "/" command key are real finger targets (was 34 x 14)
+    const tb = navigator.maxTouchPoints > 0 || (typeof touchOn === 'function' && touchOn(this.game)), bw = tb ? 46 : 0;
+    this.tb = tb;
+    const slash = () => {
+      const el = u.input; if (!el) return;
+      if (!el.value.startsWith('/')) el.value = '/' + el.value;
+      try { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } catch (e) { }
+    };
+    this.widgets = tb ? [
+      { x: 2, y: u.h - 26, w: 24, h: 22, label: '/', tip: ['输入命令（如 /time set day）'], onClick: slash },
+      { x: u.w - 2 - bw, y: u.h - 26, w: bw, h: 22, label: '发送', onClick: () => send(u.input.value) },
+    ] : [];
     // (laid out again - the window resized, as Android's on-screen keyboard coming up does - the text typed so far
     // stays: it went back to the prefill, "安卓打字时聊天框文字被清空", feedback 2026-11-01 09:15)
     const v = this.shownOnce && u.input.style.display === 'block' ? u.input.value : this.prefill; this.shownOnce = true;
-    u.showInput(2, u.h - 14, u.w - 4 - (bw ? bw + 2 : 0), 12, v, send, { onEsc: () => u.close(), max: 256, enter: 'send' });
+    const ix = tb ? 30 : 2, iw = u.w - 4 - (tb ? 28 + bw + 4 : 0);
+    u.showInput(ix, tb ? u.h - 22 : u.h - 14, iw, tb ? 14 : 12, v, send, { onEsc: () => u.close(), max: 256, enter: 'send' });
     const el = u.input, prev = el.onkeydown;
     el.onkeydown = (e) => {
       if (e.key === 'ArrowUp' && this.hi > 0) { this.hi--; el.value = this.hist[this.hi]; e.preventDefault(); }
@@ -767,7 +863,15 @@ class ChatScreen extends MenuScreen {
     else if (parts[0] === '/summon' && parts.length === 2) { const m = Object.keys(MOB_TYPES).filter(k => k.startsWith(parts[1])); if (m.length) el.value = '/summon ' + m[0]; }
     else if (parts.length === 1) { const m = ['/gamemode', '/time', '/weather', '/give', '/tp', '/summon', '/kill', '/locate', '/tpdim', '/spawnpoint', '/seed', '/clear', '/xp', '/help'].filter(k => k.startsWith(v)); if (m.length) el.value = m[0] + ' '; }
   }
-  draw(ui) { const c = ui.ctx, b = this.widgets[0]; c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 14, ui.w - 4 - (b ? b.w + 2 : 0), 12); if (b) ui.button(b); }
+  draw(ui) {
+    const c = ui.ctx;
+    if (this.tb) {
+      c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 26, ui.w - 4, 22);
+      for (const w of this.widgets) ui.button(w);
+    } else {
+      const b = this.widgets[0]; c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 14, ui.w - 4 - (b ? b.w + 2 : 0), 12); if (b) ui.button(b);
+    }
+  }
 }
 
 // leaving a world for the title (single player, a room on the server, a local room) takes its chat along, like vanilla's
@@ -898,7 +1002,7 @@ function runCommand(g, text) {
         g.leaveEnd();
         break;
       }
-      case 'spawnpoint': p.spawn = [Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2])]; p.bedSpawn = false; ui.message('已设置重生点', '#AAAAAA'); break;
+      case 'spawnpoint': p.spawn = [Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2])]; p.bedSpawn = false; p.spawnDim = g.dim === 'overworld' ? null : g.dim; ui.message('已设置重生点', '#AAAAAA'); break;
       case 'seed': ui.message('种子: [' + (g.worldMeta ? g.worldMeta.seed : g.world.seed) + ']', '#FFFFFF'); break;
       case 'clear': p.inv.slots.fill(null); ui.message('已清空物品栏', '#AAAAAA'); break;
       case 'xp': g.addXp(parseInt(a[0]) || 0); break;

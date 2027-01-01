@@ -73,7 +73,9 @@ class StationScreen extends ContainerScreen {
 class EnchantingScreen extends StationScreen {
   constructor(game, pos, title) {
     super(game, 'gui_enchanting_table', title || '附魔', pos);
-    this.own(0, 15, 47, { max: 1, accept: (st) => st.count === 1 || maxStack(st.id) === 1 || ITEMS[st.id].key === 'book' });
+    // (vanilla EnchantmentMenu: only enchantable items and books; it used to take any single item - a piece of
+    //  dirt / lapis went into the item slot and showed no offers)
+    this.own(0, 15, 47, { max: 1, accept: (st) => !!ITEMS[st.id] && (ITEMS[st.id].enchantability > 0 || ITEMS[st.id].key === 'book') });
     this.own(1, 35, 47, { emptyIcon: 'slot_lapis_lazuli', accept: (st) => st.id === ITEM_KEY.lapis_lazuli });
     this.addPlayerSlots(84, 142);
     this.shelves = pos ? countBookshelves(game.world, ...pos) : 0;
@@ -153,8 +155,16 @@ class EnchantingScreen extends StationScreen {
   }
   quickMove(s) {
     const st = s.get(); if (!st) return;
-    if (s.group !== 'container' && st.id === ITEM_KEY.lapis_lazuli) { const t = this.slots[1], ts = t.get(); if (!ts) { t.set(st); s.set(null); return; } if (sameKind(ts, st)) { const k = Math.min(st.count, maxStack(st.id) - ts.count); ts.count += k; st.count -= k; if (!st.count) s.set(null); return; } }
-    if (s.group !== 'container' && !this.held[0]) { this.held[0] = { ...st, count: 1 }; st.count--; if (!st.count) s.set(null); return; }
+    if (s.group !== 'container' && st.id === ITEM_KEY.lapis_lazuli) {
+      const t = this.slots[1], ts = t.get();
+      if (!ts) { t.set(st); s.set(null); return; }
+      if (sameKind(ts, st)) {
+        const k = Math.min(st.count, maxStack(st.id) - ts.count);
+        if (k > 0) { ts.count += k; st.count -= k; if (!st.count) s.set(null); return; }
+      }
+      // (lapis slot full: do not fall into the enchant item slot; super now sends it to the other player range)
+    }
+    if (s.group !== 'container' && !this.held[0] && this.canPlace(this.slots[0], st)) { this.held[0] = { ...st, count: 1 }; st.count--; if (!st.count) s.set(null); return; }
     super.quickMove(s);
   }
 }
@@ -418,8 +428,23 @@ class BrewingScreen extends ContainerScreen {
     if (s.group !== 'container') {
       const key = ITEMS[st.id].key;
       const t = key === 'blaze_powder' && (!this.be.fuel || this.be.fuel.count < 64) ? this.slots[4] : BREW_INGREDIENTS.has(key) ? this.slots[3] : null;
-      if (t) { const ts = t.get(); if (!ts) { t.set(st); s.set(null); return; } if (sameKind(ts, st)) { const k = Math.min(st.count, maxStack(st.id) - ts.count); ts.count += k; st.count -= k; if (!st.count) s.set(null); return; } }
-      if (isPotion(st)) for (const b of this.slots.slice(0, 3)) if (!b.get()) { b.set({ ...st, count: 1 }); st.count--; if (!st.count) { s.set(null); return; } }
+      let moved = false;
+      if (t) {
+        const ts = t.get();
+        if (!ts) { t.set(st); s.set(null); return; }
+        if (sameKind(ts, st)) {
+          const k = Math.min(st.count, maxStack(st.id) - ts.count);
+          if (k > 0) { ts.count += k; st.count -= k; moved = true; }
+          if (!st.count) { s.set(null); return; }
+        }
+      }
+      if (!moved && isPotion(st)) for (const b of this.slots.slice(0, 3)) if (!b.get()) {
+        b.set({ ...st, count: 1 }); st.count--; moved = true;
+        if (!st.count) { s.set(null); return; }
+      }
+      // 2.4.6: nothing fit the stand (not an ingredient / potion, or its slot is full) -> let super fill empty
+      // bottle slots or move it between the player's main inventory and hotbar; it used to stay put.
+      if (!moved) super.quickMove(s);
       return;
     }
     super.quickMove(s);

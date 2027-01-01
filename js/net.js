@@ -1608,7 +1608,8 @@ class RoomScreen extends MenuScreen {
     if (this.game.ui.screen === this) this.layout();
   }
   say(t, bad) { this.note = t; this.noteColor = bad ? '#FF6060' : '#80FF80'; }
-  rows() { return Math.max(2, Math.floor((this.game.ui.h - 108 - 56) / 22)); }
+  // 2.4.3: rows down to 6 px above the 封禁名单 / 管理员 row (h-52) - was 4 on a 260-high screen, now 5 when free
+  rows() { return Math.max(2, Math.floor((this.game.ui.h - 52 - 96 - 2) / 22)); }
   // the owner's action on a player (or a setting): the service does it and answers with the room as it is now
   async act(action, name, value) {
     const R = this.R;
@@ -1637,20 +1638,19 @@ class RoomScreen extends MenuScreen {
     const players = (I && I.players) || R.players || [], n = this.rows(), pages = Math.max(1, Math.ceil(players.length / n));
     this.page = clamp(this.page, 0, pages - 1);
     players.slice(this.page * n, this.page * n + n).forEach((p, i) => {
-      const y = 96 + i * 22, isOwner = I && p.toLowerCase() === I.owner.toLowerCase(), lo = p.toLowerCase();
-      if (owner && !isOwner) {
-        const muted = I && (I.mutes || []).includes(lo), member = I && (I.members || []).includes(lo);
-        this.widgets.push(
-          { x: cx - 20, y, w: 42, h: 18, label: () => (this.confirm === 'kick:' + p ? '确定？' : '踢出'), onClick: () => this.twice('kick:' + p, () => this.act('kick', p)) },
-          { x: cx + 24, y, w: 42, h: 18, label: () => (this.confirm === 'ban:' + p ? '确定？' : '封禁'), tip: ['踢出并且以后不让他进这个房间'], onClick: () => this.twice('ban:' + p, () => this.act('ban', p)) },
-          { x: cx + 68, y, w: 44, h: 18, label: muted ? '解除禁言' : '禁言', onClick: () => this.act(muted ? 'unmute' : 'mute', p) },
-          { x: cx + 114, y, w: 46, h: 18, label: member ? '取消成员' : '设为成员', tip: ['成员和房主有一样的游戏内权限：切换生存 / 创造、用命令', '但不能管理房间（踢人、封禁、设成员只有房主能做）'], onClick: () => this.act('member', p, !member) },
-        );
-      } else if (!owner && p !== this.me) this.widgets.push({ x: cx + 114, y, w: 46, h: 18, label: '举报', onClick: () => this.game.ui.open(new ReportScreen(this.game, this, p)) });
+      const y = 96 + i * 22, isOwner = I && p.toLowerCase() === I.owner.toLowerCase();
+      // 2.4.3: one 60 x 20 「管理…」 key per player (owner) or 「举报」 (guests) instead of four 42-46 x 18 keys
+      // squeezed from cx-20 to cx+160 - mute / member were easy to mis-tap, and long names went under them.
+      if (owner && !isOwner) this.widgets.push({ x: cx + 96, y, w: 60, h: 20, label: '管理…',
+        tip: ['踢出 / 封禁 / 禁言 / 设为成员', '玩家：' + p],
+        onClick: () => { this.game.ui.hideInput && this.game.ui.hideInput(); this.game.ui.open(new RoomPlayerManageScreen(this.game, this, p)); } });
+      else if (!owner && p !== this.me) this.widgets.push({ x: cx + 96, y, w: 60, h: 20, label: '举报', onClick: () => this.game.ui.open(new ReportScreen(this.game, this, p)) });
     });
+    this._pages = pages;
     if (pages > 1) this.widgets.push(
-      { x: cx + 114, y: 80, w: 22, h: 14, label: '<', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } },
-      { x: cx + 138, y: 80, w: 22, h: 14, label: '>', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } },
+      // 2.4.3: 24 x 18 page keys just above the first row (was 22 x 14, where the player header is at y 82)
+      { x: cx + 110, y: 77, w: 24, h: 18, label: '<', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } },
+      { x: cx + 136, y: 77, w: 24, h: 18, label: '>', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } },
     );
     if (owner && I && (I.bans || []).length) this.widgets.push({ x: cx - 160, y: u.h - 52, w: 150, h: 20, label: `封禁名单（${I.bans.length}）…`, onClick: () => this.game.ui.open(new BanListScreen(this.game, this)) });
     if (typeof Account !== 'undefined' && Account.data && Account.data.super) this.widgets.push({ x: cx + 10, y: u.h - 52, w: 150, h: 20, label: '管理员：管理房间…', gold: true,
@@ -1665,7 +1665,8 @@ class RoomScreen extends MenuScreen {
     Font.center(c, fitText(`${R.name}　邀请码 ${R.code}　房主 ${R.owner}`, ui.w - 8), cx, 28, '#FFFF55');
     Font.center(c, R.isOwner ? '房间公开，所有人都能在列表里看到并进入' : '有人捣乱可以举报，房主也能踢人和封禁', cx, 38, '#909090');
     const players = (I && I.players) || R.players || [], n = this.rows();
-    Font.draw(c, `玩家（${players.length}/${(I && I.max) || R.max}）`, cx - 160, 82, '#FFFFFF');
+    const pages = Math.max(1, Math.ceil(players.length / n));
+    Font.draw(c, `玩家（${players.length}/${(I && I.max) || R.max}）` + (pages > 1 ? ` · 第 ${this.page + 1}/${pages} 页` : ''), cx - 160, 82, '#FFFFFF');
     players.slice(this.page * n, this.page * n + n).forEach((p, i) => {
       const y = 96 + i * 22, lo = p.toLowerCase(), tags = [];
       if (I && lo === I.owner.toLowerCase()) tags.push('房主');
@@ -1674,10 +1675,58 @@ class RoomScreen extends MenuScreen {
       if (p === this.me) tags.push('你');
       c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(cx - 160, y, 320, 18);
       const pn = typeof Cosmetics !== 'undefined' ? Cosmetics.preName(this.game, p) : p; // (a name prefix's icon, cosmetics.js)
-      Font.draw(c, pn, cx - 157, y + 5, '#FFFFFF');
-      if (tags.length) Font.draw(c, tags.join(' '), cx - 157 + Font.width(pn) + 6, y + 5, '#A0A0A0');
+      // 2.4.3: clip the name / tags before the 管理… / 举报 key at cx+96 (long names used to run under it)
+      const hasBtn = (R && R.isOwner && lo !== String((I && I.owner) || '').toLowerCase()) || (!(R && R.isOwner) && p !== this.me);
+      const avail = hasBtn ? 246 : 314, tagsStr = tags.length ? ' ' + tags.join(' ') : '';
+      const nm = fitText(pn, Math.max(24, avail - Font.width(tagsStr) - 2));
+      Font.draw(c, nm, cx - 157, y + 5, '#FFFFFF');
+      if (tagsStr) { const ts = fitText(tagsStr, Math.max(0, avail - Font.width(nm) - 2)); if (ts) Font.draw(c, ts, cx - 157 + Font.width(nm) + 2, y + 5, '#A0A0A0'); }
     });
-    if (this.note) Font.center(c, this.note, cx, ui.h - 62, this.noteColor);
+    // 2.4.3: note in the free band between the top keys (y 48..68) and the player header (y 82); the old h-62 line
+    // landed on the last player row now that the list uses 5 rows.
+    if (this.note) {
+      const t = fitText(this.note, ui.w - 12), tw = Font.width(t) + 8;
+      c.fillStyle = 'rgba(0,0,0,0.72)'; c.fillRect(Math.round(cx - tw / 2), 68, tw, 12);
+      Font.center(c, t, cx, 70, this.noteColor);
+    }
+  }
+  onEsc() { this.game.ui.open(this.parent); }
+}
+// 2.4.3: the owner's per-player actions, opened from 管理… in RoomScreen (four 18-high keys in the row became one
+// spacious menu: 踢出 / 封禁 / 禁言 / 设为成员 / 举报). Every action returns to RoomScreen with any error shown there.
+class RoomPlayerManageScreen extends MenuScreen {
+  constructor(game, parent, name) {
+    super(game, '管理玩家'); this.parent = parent; this.name = name; this.pauses = false; this.titleY = 12;
+    this.busy = false; this.confirm = null;
+  }
+  layout() {
+    const u = this.game.ui, cx = u.w / 2, I = this.parent.info, lo = String(this.name || '').toLowerCase();
+    const muted = !!(I && (I.mutes || []).includes(lo)), member = !!(I && (I.members || []).includes(lo));
+    const w = 220, h = 24, gap = 6;
+    let y = Math.max(58, Math.floor(u.h / 2 - 88));
+    const mk = (label, fn, tip) => { const b = { x: cx - w / 2, y, w, h, enabled: !this.busy, label: label, tip, onClick: fn }; y += h + gap; return b; };
+    const run = async (action, value) => {
+      if (this.busy) return;
+      this.busy = true; this.confirm = null; this.layout();
+      await this.parent.act(action, this.name, value);
+      this.busy = false;
+      this.game.ui.open(this.parent);
+    };
+    const twice = (label, key, fn) => mk(() => (this.busy ? '处理中…' : this.confirm === key ? '再点一次确认' : label), () => {
+      if (this.busy) return;
+      if (this.confirm === key) { this.confirm = null; fn(); } else { this.confirm = key; this.layout(); }
+    }, []);
+    this.widgets = [
+      twice('踢出房间', 'kick', () => run('kick', undefined)),
+      twice('封禁（不能再进这个房间）', 'ban', () => run('ban', undefined)),
+      mk(() => (muted ? '解除禁言' : '禁言'), () => run(muted ? 'unmute' : 'mute', undefined), ['禁言后他在房间里不能发聊天']),
+      mk(() => (member ? '取消成员' : '设为成员'), () => run('member', !member), ['成员和房主有一样的游戏内权限：切换生存 / 创造、用命令', '但不能管理房间（踢人、封禁、设成员只有房主能做）']),
+      mk('举报这名玩家', () => { this.parent.note = ''; this.game.ui.open(new ReportScreen(this.game, this.parent, this.name)); }, ['把聊天记录和问题发给管理员']),
+      { x: cx - 100, y: u.h - 28, w: 200, h: 20, label: '完成', onClick: () => this.game.ui.open(this.parent) },
+    ];
+  }
+  drawExtra(ui) {
+    Font.center(ui.ctx, fitText('玩家：' + this.name, ui.w - 16), ui.w / 2, 44, '#FFFFFF');
   }
   onEsc() { this.game.ui.open(this.parent); }
 }

@@ -897,14 +897,12 @@ const modsOfWorld = (w) => (w && Array.isArray(w.mods) ? worldMods(w.mods) : wor
   const lay = TitleScreen.prototype.layout;
   TitleScreen.prototype.layout = function () {
     lay.call(this);
-    // (a row of its own: 皮肤和装饰 / 反馈问题 share l + 48, the options row is at l + 96, so the mods button
-    //  sits between them at l + 72. It used to be a 200 wide bar over that row - a tap meant for 模组 landed on
-    //  反馈问题, and the feedback screen opened instead, feedback 11-29)
-    // (glowBlue: the blue shine of 触控设置 - the flat light-blue fill looked plain, the user 11-07)
+    // 2.4.3: 模组 joins 皮肤和装饰 / 公屏 / 反馈问题 on the l + 48 row as the fourth 48-wide button; the l + 72 row
+    // is now 继续游戏 (when there is a recent world). Still blue-glowing (glowBlue) like 触控设置.
     const u = this.game.ui, cx = u.w / 2, l = Math.floor(u.h / 4 + 48);
     // (the admin panel can take the mods' ways in away: js/live.js title.mods)
     if ((typeof Live === 'undefined' || Live.on('title.mods'))) {
-    this.widgets.push({ x: cx - 100, y: l + 72, w: 200, h: 20, label: '模组', glowBlue: true, tip: ['下载模组；在「单人游戏」里选中世界，点「模组管理」勾选'], onClick: () => openModsScreen(this.game, this) });
+      this.widgets.push({ x: cx + 56, y: l + 48, w: 48, h: 20, label: '模组', glowBlue: true, tip: ['下载模组；在「单人游戏」里选中世界，点「模组管理」勾选'], onClick: () => openModsScreen(this.game, this) });
     }
     // (the page loaded again for a world: on into it, once)
     const b = Mods.boot;
@@ -988,19 +986,17 @@ const modsOfWorld = (w) => (w && Array.isArray(w.mods) ? worldMods(w.mods) : wor
     if (!Mods.same(want, Mods.active)) { this.ui.hideInput && this.ui.hideInput(); this.ui.open(new LoadingModsScreen(this, want)); Mods.reloadWith(want, { open: id }); return; }
     return lw.call(this, id);
   };
-  // the world list: 模组管理 - a row of its own under the other buttons (they and the list's bottom move up for it), lit
-  // and clickable once a world is picked: its mods ticked in a list (the user 11-12)
+  // the world list: 模组管理 - 2.4.3 moves it into the top toolbar (next to 返回) instead of a bottom row that pushed
+  // every other button up and shrank the list; enabled once a world is selected (the mods are listed under its name).
   const wl = WorldListScreen.prototype.layout;
   WorldListScreen.prototype.layout = function () {
     wl.call(this);
     if (!(typeof Live === 'undefined' || Live.on('title.mods'))) return;
-    const u = this.game.ui, cx = u.w / 2, g = this.game, w = this.shown()[this.sel];
-    for (const b of this.widgets) b.y -= 24;
-    this.listBottom -= 24;
-    this.widgets.push({ x: cx - 154, y: u.h - 28, w: 308, h: 20, enabled: !!w, glowBlue: !!w,
-      label: () => { const wm = w ? modsOfWorld(w) : []; return (!w ? '模组管理（先选中一个世界）' : fitText('模组管理' + (wm.length ? '：' + modNames(wm) : '：没有装模组'), 296)); },
-      tip: ['选中的世界装哪些模组：勾选（可以装多个）'],
+    const g = this.game, w = this.shown()[this.sel];
+    this.widgets.push({ x: 50, y: 22, w: 64, h: 20, enabled: !!w, glowBlue: !!w, label: '模组管理',
+      tip: [w ? '选中的世界装哪些模组：勾选（可以装多个）' : '先选中一个世界，再管理它装的模组'],
       onClick: () => {
+        if (!w) return;
         g.ui.hideInput();
         modsGate(g, () => g.ui.open(new ModPickScreen(g, this, modsOfWorld(w), async (m) => { w.mods = worldMods(m); try { await DB.putWorld(w); } catch (e) { console.error(e); } }, { existing: true, title: '模组管理', world: w })), this);
       } });

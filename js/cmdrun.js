@@ -476,12 +476,19 @@ const CMD_RUN = {
     const p = this.player;
     const pos = a[1] !== undefined ? cmdBlockPos(ctx, a[1], a[2], a[3]) : p.pos.map(Math.floor);
     if (a[0]) needPlayers(cmdTargets(ctx, a[0]));
-    p.spawn = pos; p.bedSpawn = false; if (this.dim !== 'overworld') p.spawnDim = this.dim;
+    p.spawn = pos; p.bedSpawn = false; p.spawnDim = this.dim === 'overworld' ? null : this.dim;
     ctx.say(`已将 ${cmdName(this, p)} 的重生点设置为 (${pos[0]}, ${pos[1] + vanillaY(this)}, ${pos[2]})`);
   },
   setworldspawn(ctx, a) {
     const pos = a[0] !== undefined ? cmdBlockPos(ctx, a[0], a[1], a[2]) : this.player.pos.map(Math.floor);
-    if (this.worldMeta) this.worldMeta.spawn = pos;
+    if (this.worldMeta) {
+      const old = this.worldMeta.worldSpawn, p = this.player;
+      this.worldMeta.worldSpawn = [...pos];
+      // players whose respawn point is still the default world spawn follow the new world spawn (vanilla);
+      // a bed / /spawnpoint of their own stays where it is
+      const same = (u, v) => Array.isArray(u) && Array.isArray(v) && u[0] === v[0] && u[1] === v[1] && u[2] === v[2];
+      if (p && !p.bedSpawn && !p.spawnDim && same(p.spawn, old)) p.spawn = [...pos];
+    }
     ctx.say(`已将世界重生点设置为 (${pos[0]}, ${pos[1] + vanillaY(this)}, ${pos[2]})`);
   },
   say(ctx, a) { if (!a.length) cmdFail('用法：/say <消息>'); this.ui.message(`[${ctx.name || this.playerName || '玩家'}] ${a.join(' ')}`); },

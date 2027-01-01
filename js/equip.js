@@ -857,7 +857,7 @@ function dynamicIconTex(st, p) {
     const t = spin ? (now / 1000 * 0.37) % 1 : g.celestial();
     return 'i_clock_' + String(Math.round(t * 64) % 64).padStart(2, '0');
   }
-  const target = k === 'compass' ? (g.worldSpawn || p.spawn) : g.lastDeath && g.lastDeath.dim === g.dim ? g.lastDeath.pos : null;
+  const target = k === 'compass' ? ((g.worldMeta && g.worldMeta.worldSpawn) || g.worldSpawn || p.spawn) : g.lastDeath && g.lastDeath.dim === g.dim ? g.lastDeath.pos : null;
   let v;
   if (spin || !target) v = (now / 1000 * 0.53) % 1;
   else {

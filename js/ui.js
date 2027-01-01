@@ -514,7 +514,9 @@ class UI {
     this.drawCrosshair();
     if (this.hideHud) return;
     drawEffectIcons(this, p);
-    const hx = Math.floor(W / 2 - 91), hy = H - 22;
+    // 2.4.3: touch HUD sits 6 px higher - the hotbar / hearts touched the home gesture bar on phones
+    const lift = this.touch && this.touch.on() ? 6 : 0;
+    const hx = Math.floor(W / 2 - 91), hy = H - 22 - lift;
     if (g.mode === 'spectator') return;
     this.sprite('hotbar', hx, hy);
     this.sprite('hotbar_sel', hx - 1 + p.inv.sel * 20, hy - 1);
@@ -522,7 +524,7 @@ class UI {
     if (p.inv.slots[40]) { this.sprite('hotbar_offhand_left', hx - 29, hy - 1); this.drawItem(p.inv.slots[40], hx - 26, hy + 3); }
     if (!p.creative) {
       // xp bar
-      const xb = H - 29, jm = p.vehicle && (p.vehicle.jumpStr || p.vehicle.dashCd !== undefined) ? p.vehicle : null;
+      const xb = H - 29 - lift, jm = p.vehicle && (p.vehicle.jumpStr || p.vehicle.dashCd !== undefined) ? p.vehicle : null;
       const lvl = g.xpLevel(), need = g.xpNeeded(lvl), prog = (p.xp - g.xpTotalFor(lvl)) / need;
       if (jm && this.img.jump_bar_bg) {
         // riding a horse: the jump bar (a camel's dash cooldown greys it out)
@@ -536,7 +538,7 @@ class UI {
       }
       if (lvl > 0) { const t = String(lvl), tx = Math.floor(W / 2 - Font.width(t) / 2); for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) Font.drawRaw(c, t, tx + ox, xb - 6 + oy, '#000000'); Font.drawRaw(c, t, tx, xb - 6, '#80FF20'); }
       // hearts
-      const hy2 = H - 39;
+      const hy2 = H - 39 - lift;
       // vanilla: on damage the containers blink for 20 ticks and the lost health shows as white hearts
       const hp = Math.ceil(p.health), now = performance.now();
       if (this.lastHealth === undefined) { this.lastHealth = hp; this.displayHealth = hp; }
@@ -620,11 +622,11 @@ class UI {
       const a = dt > 2000 ? 1 - (dt - 2000) / 500 : 1;
       c.globalAlpha = a;
       // (stackName: an item named per stack by a mod - Tinkers' tools by what they are made of, 钴镐)
-      Font.center(c, hd.stackName ? hd.stackName(held) : (hd.cn || hd.key), W / 2, H - (p.creative ? 38 : 58), '#FFFFFF');
+      Font.center(c, hd.stackName ? hd.stackName(held) : (hd.cn || hd.key), W / 2, H - (p.creative ? 38 : 58) - lift, '#FFFFFF');
       c.globalAlpha = 1;
     }
     // action bar message
-    if (this.actionBar && performance.now() - this.actionBar.t < 2500) Font.center(c, this.actionBar.text, W / 2, H - (p.creative ? 50 : 70), this.actionBar.color || '#FFFFFF');
+    if (this.actionBar && performance.now() - this.actionBar.t < 2500) Font.center(c, this.actionBar.text, W / 2, H - (p.creative ? 50 : 70) - lift, this.actionBar.color || '#FFFFFF');
     // boss bars (vanilla BossHealthOverlay): the dragon's (pink), the withers' (purple), the raids' (red, in tenths), one
     // under another
     const bars = [];
@@ -677,16 +679,36 @@ class UI {
   }
   drawChat() {
     const c = this.ctx, now = performance.now(), open = this.screen && this.screen.isChat;
-    let y = this.h - 48 - (this.touch ? this.touch.chatLift() : 0);
+    const g = this.game, touchL = this.touch && this.touch.on() && this.touch.L && !open && g.state === 'play' ? this.touch.L : null;
+    let y, boxX = 2, boxW = 320, maxW = 316, textX = 4;
+    if (touchL) {
+      // 2.4.3: on a touch screen the closed chat sits in the middle gap between the left controls and the right
+      // action keys, above the hotbar - it used to climb over the joystick, chat / AI keys and the right keys.
+      const lc = touchL.stickHome ? touchL.stickHome.x + touchL.stickR
+        : (touchL.dpad ? touchL.dpad.x + touchL.dpad.w : (touchL.chat ? touchL.chat.x + touchL.chat.w : 4));
+      const rcol = [touchL.attack, touchL.sprint].filter(Boolean).reduce((m, r) => Math.min(m, r.x), touchL.jump ? touchL.jump.x : this.w);
+      const leftBound = Math.max(lc, touchL.chat ? touchL.chat.x + touchL.chat.w : 4, touchL.ai ? touchL.ai.x + touchL.ai.w : 4) + 8;
+      const rightBound = rcol - 8;
+      boxW = Math.max(140, Math.min(320, rightBound - leftBound));
+      boxX = Math.max(0, Math.min(this.w - boxW, Math.round((leftBound + rightBound - boxW) / 2)));
+      maxW = Math.max(100, Math.min(316, boxW - 4));
+      textX = boxX + 2;
+      // (the newest row background ends at y+9: keep it above the armour / air row (hotbar.y-27) and the hearts
+      //  (hotbar.y-17) on touch, where the hotbar is lifted 6; the old h-24/hotbar.y-6 sat on the hearts)
+      const bottom = touchL.hotbar ? touchL.hotbar.y - 38 : this.h - 48;
+      y = bottom;
+    } else {
+      y = this.h - 48 - (this.touch ? this.touch.chatLift() : 0);
+    }
     const pin = this.pinned;
     // (a row: [text, colour] runs - an administrator's coloured name; null is the message's own colour)
-    const row = (m, r) => { let x = 4; for (const [t, col] of r) x = Font.draw(c, t, x, y, col || m.color); };
+    const row = (m, r) => { let x = textX; for (const [t, col] of r) x = Font.draw(c, t, x, y, col || m.color); };
     let pinRows = 0;
     if (pin && now >= pin.until) { this.pinned = null; this.message(pin.text, pin.color); }
     else if (pin) {
-      const rows = this.chatWrap(pin);
+      const rows = this.chatWrap(pin, maxW);
       for (let i = rows.length - 1; i >= 0; i--) {
-        c.globalAlpha = 0.5; c.fillStyle = '#000'; c.fillRect(2, y - 1, 320, 10); c.globalAlpha = 1;
+        c.globalAlpha = 0.5; c.fillStyle = '#000'; c.fillRect(boxX, y - 1, boxW, 10); c.globalAlpha = 1;
         row(pin, rows[i]);
         y -= 10;
       }
@@ -694,11 +716,11 @@ class UI {
     }
     // counted in rows, as vanilla's ChatComponent (20 open, 10 closed; scrolled by rows)
     const n = Math.max(1, (open ? 20 : 10) - pinRows), off = open ? Math.min(this.chatOff || 0, Math.max(0, this.chatRowCount() - 20)) : 0;
-    for (const [m, r] of this.chatRowsBack(off + n).slice(off)) {
+    for (const [m, r] of this.chatRowsBack(off + n, maxW).slice(off)) {
       const age = now - m.t;
       if (!open && age > 10000) continue;
       const a = open ? 1 : clamp((10000 - age) / 1000, 0, 1);
-      c.globalAlpha = a * 0.5; c.fillStyle = '#000'; c.fillRect(2, y - 1, 320, 10); c.globalAlpha = a;
+      c.globalAlpha = a * 0.5; c.fillStyle = '#000'; c.fillRect(boxX, y - 1, boxW, 10); c.globalAlpha = a;
       row(m, r);
       c.globalAlpha = 1;
       y -= 10;
@@ -707,10 +729,10 @@ class UI {
   // a chat message in rows that fit the box, as vanilla's ComponentRenderUtils.wrapComponents: broken at the last space
   // that fits (anywhere in Chinese), at a line break, a row carried over indented by a space. A long message went on
   // past the box and off the screen. Kept on the message (m.parts may come after it was added: net.js)
-  chatWrap(m) {
+  chatWrap(m, max = 316) {
     const src = m.parts || m.text;
-    if (m.wrap && m.wrapOf === src && m.wrapFont === Font.adv) return m.wrap;
-    const ch = [], rows = [], MAX = 316, SP = Font.charW(' ');
+    if (m.wrap && m.wrapOf === src && m.wrapFont === Font.adv && m.wrapMax === max) return m.wrap;
+    const ch = [], rows = [], MAX = Math.max(24, max), SP = Font.charW(' ');
     for (const [t, col] of m.parts || [[m.text, null]]) for (const s of String(t ?? '')) ch.push([s, col]);
     let st = 0, w = 0, sp = -1, ind = false;
     const emit = (a, b) => {
@@ -732,19 +754,19 @@ class UI {
       w += cw;
     }
     emit(st, ch.length);
-    m.wrapOf = src; m.wrapFont = Font.adv; // (the font's widths: a message wrapped before they loaded is wrapped again)
+    m.wrapOf = src; m.wrapFont = Font.adv; m.wrapMax = max; // (the font's widths: a message wrapped before they loaded is wrapped again)
     return (m.wrap = rows);
   }
   // the newest max rows, newest first: [message, row]
-  chatRowsBack(max) {
+  chatRowsBack(max, maxW = 316) {
     const out = [];
     for (let i = this.chat.length - 1; i >= 0 && out.length < max; i--) {
-      const m = this.chat[i], rs = this.chatWrap(m);
+      const m = this.chat[i], rs = this.chatWrap(m, maxW);
       for (let j = rs.length - 1; j >= 0 && out.length < max; j--) out.push([m, rs[j]]);
     }
     return out;
   }
-  chatRowCount() { let n = 0; for (const m of this.chat) n += this.chatWrap(m).length; return n; }
+  chatRowCount(maxW = 316) { let n = 0; for (const m of this.chat) n += this.chatWrap(m, maxW).length; return n; }
   // subtitles (vanilla SubtitleOverlay): the sounds heard in the last 3 seconds, each where it was last heard - an
   // arrow on the side it comes from when it's off to a side, the text greying as it gets older
   hearSound(ev, pos, vol) {
@@ -762,8 +784,16 @@ class UI {
     if (!this.subs.length) return;
     const c = this.ctx, L = Sound.listener, lw = Font.width('<'), sw = Font.width(' ');
     const k = Math.max(...this.subs.map(s => Font.width(s.text))) + lw * 2 + sw * 2;
+    // 2.4.3: touch - keep subtitles above the right-hand action keys (they sat across jump / sneak / use)
+    let baseY = this.h - 35;
+    const tL = this.touch && this.touch.on() && this.touch.L ? this.touch.L : null;
+    if (tL) {
+      const tops = ['use', 'attack', 'sprint', 'sneak', 'jump'].map((id) => tL[id] ? tL[id].y : Infinity);
+      const topY = Math.min(...tops);
+      if (Number.isFinite(topY)) baseY = Math.max(48, Math.min(baseY, topY - 12));
+    }
     this.subs.forEach((s, i) => {
-      const cx = this.w - k / 2 - 2, cy = this.h - 35 - i * 10, f = Math.round(255 - (now - s.t) / 3000 * 180);
+      const cx = this.w - k / 2 - 2, cy = baseY - i * 10, f = Math.round(255 - (now - s.t) / 3000 * 180);
       const col = `rgb(${f},${f},${f})`;
       c.fillStyle = 'rgba(0,0,0,0.8)'; c.fillRect(Math.round(cx - k / 2 - 1), cy - 5, k + 2, 10);
       Font.draw(c, s.text, Math.round(cx - Font.width(s.text) / 2), cy - 4, col, false);
@@ -777,13 +807,19 @@ class UI {
   drawToasts() {
     const c = this.ctx, now = performance.now();
     const g = this.game;
-    if (g.state === 'play' && g.tutorial >= 0 && g.mode === 'survival' && !this.toasts.length && !this.debug) {
+    // 2.4.2: with touch controls the right-hand jump/sneak column covered the last words of tutorial/toast text.
+    // Keep the 160px toast clear of that column (it is drawn after the HUD, so it used to sit on top of the text).
+    const touchL = this.touch && this.touch.on() && this.touch.L ? this.touch.L : null;
+    const toastX = this.w - 160 - (touchL ? Math.round(touchL.B + 12) : 0);
+    // 2.4.3: no tutorial card over open menus (inventory / pause / room ...): it covered their close key and header
+    if (!this.screen && g.state === 'play' && g.tutorial >= 0 && g.mode === 'survival' && !this.toasts.length && !this.debug) {
       // with touch controls the toast sits below the pause / chat buttons
-      const st = TUTORIAL[g.tutorial], x = this.w - 160, ty = this.touch ? this.touch.topInset() : 0, touch = touchOn(g);
+      const st = TUTORIAL[g.tutorial], x = toastX, ty = this.touch ? this.touch.topInset() : 0, touch = touchOn(g);
       this.sprite('toast', x, ty);
       this.drawItem({ id: item(st.icon), count: 1 }, x + 8, ty + 8);
       Font.draw(c, st.title, x + 30, ty + 7, '#55FFFF', false);
-      Font.draw(c, touch && st.touch || st.text, x + 30, ty + 18, '#FFFFFF', false);
+      const tt = touch ? (typeof st.touch === 'function' ? st.touch(g, typeof touchEffectiveMode === 'function' ? touchEffectiveMode(g) : '') : st.touch) : null;
+      Font.draw(c, tt || st.text, x + 30, ty + 18, '#FFFFFF', false);
     }
     this.toasts = this.toasts.filter(t => now - t.t < 5500);
     let y = this.touch ? this.touch.topInset() : 0;
@@ -791,7 +827,8 @@ class UI {
       const age = now - t.t;
       if (age > 5000 && !t.out) { t.out = true; Sound.ev('ui.toast.out', null, 1, 1); }
       const slide = age < 400 ? 1 - age / 400 : age > 5000 ? (age - 5000) / 500 : 0;
-      const x = this.w - 160 + Math.round(slide * 160);
+      // (slide all the way off the right edge: starting from the shifted x would otherwise pop in/out on screen)
+      const x = toastX + Math.round(slide * (this.w - toastX));
       this.sprite('toast', x, y);
       if (t.icon) this.drawItem({ id: t.icon, count: 1 }, x + 8, y + 8);
       Font.draw(c, t.title, x + 30, y + 7, '#FFFF00', false);
@@ -1121,17 +1158,40 @@ class ContainerScreen {
   }
   quickMove(s) {
     const st = s.get(); if (!st) return;
-    let targets;
-    if (s.group === 'hotbar') targets = this.slots.filter(o => o.group === 'container').length ? this.slots.filter(o => o.group === 'container') : this.slots.filter(o => o.group === 'main');
-    else if (s.group === 'main') targets = this.slots.filter(o => o.group === 'container').length ? this.slots.filter(o => o.group === 'container') : this.slots.filter(o => o.group === 'hotbar');
-    else targets = this.slots.filter(o => o.group === 'hotbar' || o.group === 'main').sort((a, b) => (a.group === 'hotbar' ? 1 : 0) - (b.group === 'hotbar' ? 1 : 0)).reverse();
+    // (2.4.6: move a stack into these slots, merging first then filling empty ones; true if the source is empty.
+    //  A full/rejecting container no longer swallows the shift-click: the player half falls back to the other
+    //  player range, as vanilla quickMoveStack does - main -> hotbar, hotbar -> main.)
+    const put = (targets) => {
+      targets = targets.filter(t => this.canPlace(t, st));
+      for (const t of targets) {
+        const ts = t.get();
+        if (ts && stackTogether(ts, st)) {
+          const k = Math.min(st.count, Math.max(0, this.maxIn(t, st) - ts.count));
+          if (k > 0) { ts.count += k; st.count -= k; }
+          if (!st.count) { s.set(null); return true; }
+        }
+      }
+      for (const t of targets) {
+        if (!t.get()) {
+          const k = Math.min(st.count, this.maxIn(t, st));
+          if (k > 0) { t.set({ ...st, count: k }); st.count -= k; }
+          if (!st.count) { s.set(null); return true; }
+        }
+      }
+      return !s.get();
+    };
     if (ITEMS[st.id] && ITEMS[st.id].armor && (s.group === 'main' || s.group === 'hotbar')) {
       const a = this.slots.find(o => o.armorSlot === ITEMS[st.id].armor.slot && !o.get());
       if (a) { a.set(st); s.set(null); return; }
     }
-    targets = targets.filter(t => this.canPlace(t, st));
-    for (const t of targets) { const ts = t.get(); if (ts && stackTogether(ts, st)) { const k = Math.min(st.count, this.maxIn(t, st) - ts.count); ts.count += k; st.count -= k; if (!st.count) { s.set(null); return; } } }
-    for (const t of targets) { if (!t.get()) { const k = Math.min(st.count, this.maxIn(t, st)); t.set({ ...st, count: k }); st.count -= k; if (!st.count) { s.set(null); return; } } }
+    if (s.group === 'main' || s.group === 'hotbar') {
+      const cont = this.slots.filter(o => o.group === 'container');
+      if (cont.length && put(cont)) return;
+      put(s.group === 'main' ? this.slots.filter(o => o.group === 'hotbar') : this.slots.filter(o => o.group === 'main'));
+      return;
+    }
+    // container / result / other source: hotbar from its right end, then the main inventory from its last slot
+    put(this.slots.filter(o => o.group === 'hotbar' || o.group === 'main').sort((a, b) => (a.group === 'hotbar' ? 1 : 0) - (b.group === 'hotbar' ? 1 : 0)).reverse());
   }
   takeOutput(ui, s, shift) {
     const st = s.get(); if (!st) return;
@@ -1384,6 +1444,13 @@ class CraftingScreen extends ContainerScreen {
     btn();
     this.drawGhost(ui);
     this.drawSlots(ui);
+    // 2.4.3: the touch inventory has no right click, shift or Q key - spell the gestures out under the panel
+    if (this.size === 2 && typeof touchOn === 'function' && touchOn(this.game)) {
+      const hint = fitText('点选=左键 · 长按=右键 · 双击=快速移动 · 底部 X=丢弃', ui.w - 12);
+      const hy = Math.min(ui.h - 7, this.y + this.gh + 6), hw = Font.width(hint) + 10;
+      ui.ctx.fillStyle = 'rgba(0,0,0,0.78)'; ui.ctx.fillRect(Math.round(ui.w / 2 - hw / 2), hy - 2, Math.round(hw), 12);
+      Font.center(ui.ctx, hint, ui.w / 2, hy, '#FFFFFF');
+    }
   }
   mouseDown(ui, mx, my, button, shift) {
     const b = this.bookBtn;
@@ -1492,7 +1559,11 @@ class FurnaceScreen extends ContainerScreen {
       if (tgt) {
         const ts = tgt.get();
         if (!ts) { tgt.set(st); s.set(null); return; }
-        if (stackTogether(ts, st)) { const k = Math.min(st.count, maxStack(st.id) - ts.count); ts.count += k; st.count -= k; if (!st.count) s.set(null); return; }
+        if (stackTogether(ts, st)) {
+          const k = Math.min(st.count, maxStack(st.id) - ts.count);
+          if (k > 0) { ts.count += k; st.count -= k; if (!st.count) s.set(null); return; }
+          // (the slot was already full: let super move it to the other player range - it used to do nothing)
+        }
       }
     }
     super.quickMove(s);

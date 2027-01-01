@@ -229,6 +229,16 @@ class CloudSlotsScreen extends MenuScreen {
       if (this.busy) return;
       this.err = ''; this.note = ''; this.busy = '正在打包世界…'; this.layout();
       try {
+        const g = this.game;
+        // 2.4.7: uploading from the pause menu used to pack the last autosave from DB, not the live world: a bed /
+        // spawnpoint / position / blocks changed since that save were missing from the cloud copy (after importing
+        // it, every death brought the player back to the old spawn). Save the live world first, like 编辑世界→备份.
+        if (g && g.state === 'play' && g.worldMeta && g.worldMeta.id === src.id) {
+          this.busy = '正在保存当前世界…'; this.layout();
+          const ok = await g.saveWorld(true);
+          if (ok === false) throw new Error('保存当前世界失败，上传已中止');
+          this.busy = '正在打包世界…'; this.layout();
+        }
         const file = await SaveShare.buildFile(src.id, (a, b) => { this.busy = '正在打包世界… ' + Math.min(99, Math.round(a / Math.max(1, b) * 100)) + '%'; });
         if (file.size > CloudSlots.SLOT_MAX) throw new Error('打包后 ' + SaveShare.fmtSize(file.size) + '，超过单槽 ' + SaveShare.fmtSize(CloudSlots.SLOT_MAX) + ' 上限，请换一个更小的世界');
         this.busy = '正在上传… 0%'; this.layout();
@@ -276,7 +286,14 @@ class CloudSlotsScreen extends MenuScreen {
         const res = await SaveShare.importPack(pack, (a, b) => { this.busy = '正在导入为新世界… ' + Math.round(a / Math.max(1, b) * 100) + '%'; });
         this.busy = '';
         try { this.game.ui.message('已下载并导入为新世界「' + res.meta.name + '」', '#55FF55'); } catch (e) { }
-        this.game.ui.open(new WorldListScreen(this.game, res.meta.id));
+        // 2.4.7: opened from the pause menu the game is still playing the current world - opening the world list
+        // right over it left the live world ticking behind the title screen and lost unsaved progress. Stay here
+        // and let the player save & return to title, where the imported world is in the list.
+        if (this.game.state === 'play') {
+          this.note = '已下载并导入为新世界「' + res.meta.name + '」；保存并退回标题后，在世界列表里进入';
+          this.noteColor = '#55FF55';
+          this.layout();
+        } else this.game.ui.open(new WorldListScreen(this.game, res.meta.id));
       } catch (e) {
         this.busy = '';
         this.err = '下载失败: ' + String((e && e.message) || e);
@@ -322,10 +339,11 @@ window.CloudSlotsScreen = CloudSlotsScreen;
     if (orig) orig.call(this);
     try {
       {
-        const u = this.game.ui, cx = u.w / 2;
+        const u = this.game.ui;
         const logged = typeof Account !== 'undefined' && Account.loggedIn && typeof RoomService !== 'undefined' && RoomService.base();
+        const pos = this.topRight || { cloudX: Math.min(u.w - 60, Math.round(u.w / 2) + 104) };
         this.widgets.push({
-          x: Math.min(cx + 104, u.w - 58), y: 22, w: 56, h: 20, label: '云存档',
+          x: pos.cloudX, y: 22, w: 50, h: 20, label: '云存档',
           tip: logged ? ['云存档：2 个槽位，每个最大 25 MB'] : ['登录账号后使用云存档（2 槽 × 25 MB）'],
           onClick: () => {
             u.hideInput();

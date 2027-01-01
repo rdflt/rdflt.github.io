@@ -330,14 +330,18 @@
             if (s.ntHold) { try { g.mouseBtn[s.holdBtn] = false; } catch (e) { } }
             else if (!cancel && !s.ntMoved && t - t0 < cfg.tapMs && this.playing() && g.mode !== 'spectator') {
               if (m === 'joystickTap' || m === 'dpadTap') {
-                // 点按拾取：点在生物上（或当前目标就是生物）→ 攻击一次；否则使用 / 放置一次
+                // 点按拾取：点在生物上（或当前目标就是生物）→ 能交互就交互（上船/村民/展示框…），
+                // 交互不成立再攻击一次；没有点中生物则使用 / 放置一次
                 const ent = pickEntity(g, s.pick) || g.targetEntity;
-                if (typeof this.click === 'function') this.click(ent ? 0 : 2);
+                if (ent && g.touchTapEntity && g.touchTapEntity(ent)) { /* 实体交互已处理 */ }
+                else if (typeof this.click === 'function') this.click(ent ? 0 : 2);
                 // 拾取点再多活一 tick：这一下作用在点到的方块上，而不是准星上
                 if (s.pick && g.touchPick === s.pick) s.pick.untilTick = g.tickCount + 1;
               } else if (m === 'dpadAim') {
-                // 拆分控制：轻点屏幕任意处，作用于中心准星对准的生物（攻击）或方块/空气（使用）
-                if (typeof this.click === 'function') this.click(g.targetEntity ? 0 : 2);
+                // 拆分控制：轻点屏幕任意处，作用于中心准星对准的生物（能交互先交互）或方块/空气（使用）
+                const ent = g.targetEntity;
+                if (ent && g.touchTapEntity && g.touchTapEntity(ent)) { /* 实体交互已处理 */ }
+                else if (typeof this.click === 'function') this.click(ent ? 0 : 2);
               }
             }
             if (s.pick && g.touchPick === s.pick && s.pick.untilTick === undefined) g.touchPick = null;

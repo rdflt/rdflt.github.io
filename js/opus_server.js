@@ -528,30 +528,87 @@
     }
   }
 
-  // ---------- 云端小数据：只同步体积很小的玩家配置（设置 / 皮肤披风 / 本地 AI 配置），不含游戏存档 ----------
-  const SMALL_KEYS = ['mcjs-settings', 'mcjs-look', 'mcjs-localskins', 'opusmc-ai-own', 'opusmc-ai'];
-  const SMALL_MAX = 32768; // 字符数；服务端上限 32 KB（合计与单项均为 32 KB）
+  // ---------- 云端小数据：只同步体积很小的玩家配置，不含游戏存档 ----------
+  // 2.4.8 扩大小数据范围：设置/键位/触控布局、皮肤披风与手绘披风、本地皮肤、AI 配置与授权偏好、
+  // 点按长按触控设置。AI 对话记录、本地模组/材质包、账号令牌、服务器地址与遥测编号仍然不上云。
+  const SMALL_KEYS = ['mcjs-settings', 'mcjs-look', 'mcjs-localskins', 'mcjs-custom-cape',
+    'opusmc-ai-own', 'opusmc-ai', 'opusmc-ai-scopes', 'opusmc-ai-maxtok', 'opusmc-touch-ring'];
+  const SMALL_MAX = 32768; // UTF-8 字节数；服务端上限 32 KB（合计与单项均为 32 KB，Go 的 len 按字节计算）
+  // 服务端按 UTF-8 字节数检查：中文/表情在本地按 JS 字符数会被低估，这里按服务端同一口径计算
+  function utf8Len(s) {
+    s = String(s);
+    if (typeof TextEncoder !== 'undefined') { try { return new TextEncoder().encode(s).length; } catch (e) { } }
+    let n = 0;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xDC00 && s.charCodeAt(i + 1) <= 0xDFFF) { n += 4; i++; }
+      else n += 3;
+    }
+    return n;
+  }
+  function smallSizeText(n) { return n < 1024 ? (n + ' 字节') : ((n / 1024).toFixed(1).replace(/\.0$/, '') + ' KB'); }
   const smallData = {
     keys: SMALL_KEYS, max: SMALL_MAX,
+    label(k) {
+      return ({
+        'mcjs-settings': '游戏设置 / 键位 / 触控布局', 'mcjs-look': '外观搭配', 'mcjs-localskins': '本地自定义皮肤',
+        'mcjs-custom-cape': '手绘披风', 'opusmc-ai-own': '自有 AI 配置', 'opusmc-ai': 'AI 模型配置',
+        'opusmc-ai-scopes': 'AI 授权偏好', 'opusmc-ai-maxtok': 'AI 输出上限', 'opusmc-touch-ring': '触控点按设置',
+      })[k] || k;
+    },
     collect() {
       const ls = {};
       for (let i = 0; i < SMALL_KEYS.length; i++) {
-        const k = SMALL_KEYS[i]; let v = null;
-        try { v = localStorage.getItem(k); } catch (e) { }
-        ls[k] = v === null ? null : String(v);
+        const k = SMALL_KEYS[i]; let v = null, ok = true;
+        try { v = localStorage.getItem(k); } catch (e) { ok = false; }
+        if (ok) ls[k] = v === null ? null : String(v); // (读取异常时跳过，绝不把云端原来的值当 null 清掉)
       }
       return { v: 1, ls };
     },
-    sizeOf(p) { try { return JSON.stringify(p).length; } catch (e) { return 0; } },
-    apply(p) {
+    // 与服务端 profile-put 的算法一致：只统计每个 String 值的 UTF-8 字节数（不计 key 和 JSON 外壳）
+    sizeOf(p) {
       const ls = (p && p.ls) || {}; let n = 0;
-      for (const k of Object.keys(ls)) {
-        if (SMALL_KEYS.indexOf(k) < 0) continue;
-        try { if (ls[k] === null) localStorage.removeItem(k); else { localStorage.setItem(k, String(ls[k])); n++; } } catch (e) { }
-      }
+      for (const k of Object.keys(ls)) { const v = ls[k]; if (typeof v === 'string') n += utf8Len(v); }
       return n;
     },
+    overKey(p) {
+      const ls = (p && p.ls) || {};
+      for (const k of Object.keys(ls)) { const v = ls[k]; if (typeof v === 'string' && utf8Len(v) > SMALL_MAX) return k; }
+      return '';
+    },
+    apply(p) {
+      const ls = (p && p.ls) || {}; const out = { n: 0, failed: [] };
+      for (const k of Object.keys(ls)) {
+        if (SMALL_KEYS.indexOf(k) < 0) continue;
+        try { if (ls[k] === null) localStorage.removeItem(k); else { localStorage.setItem(k, String(ls[k])); out.n++; } } catch (e) { out.failed.push(k); }
+      }
+      return out;
+    },
   };
+
+  // 2.4.8：服务器账号里还有独立的一份 skin / settings（登录时 Account.applySettings 会直接采用账号的 settings）。
+  // 上传 / 恢复小数据时把这两项一并同步到账号，避免另一端登录时被旧账号皮肤/旧设置覆盖，或下一次登录把恢复的设置改回去。
+  async function syncAccountProfile(ls) {
+    try {
+      if (typeof Account === 'undefined' || !Account.update || !ls || typeof ls !== 'object') return;
+      const patch = {};
+      if (Object.prototype.hasOwnProperty.call(ls, 'mcjs-look')) {
+        let look = null; try { look = ls['mcjs-look'] ? JSON.parse(ls['mcjs-look']) : null; } catch (e) { look = null; }
+        patch.skin = (look && typeof look === 'object' && !Array.isArray(look)) ? look : null;
+      }
+      if (Object.prototype.hasOwnProperty.call(ls, 'mcjs-settings')) {
+        let st = null; try { st = JSON.parse(ls['mcjs-settings'] || 'null'); } catch (e) { st = null; }
+        if (st && typeof st === 'object') {
+          const ss = {}, aks = (typeof ACCOUNT_SETTINGS !== 'undefined') ? ACCOUNT_SETTINGS : [];
+          for (const k of aks) if (st[k] !== undefined) ss[k] = st[k];
+          if (Object.keys(ss).length) patch.settings = ss;
+        }
+      }
+      if (Object.keys(patch).length) await Account.update(patch);
+    } catch (e) { }
+  }
 
   // ---------- 服务器账号：默认不登录；登录方式二选一 = 名称+密码 / 识别码（都要填服务器地址；已配默认服务器时自动预填） ----------
   const AUTH_DEFAULT = DEFAULT_SERVER || '';
@@ -699,19 +756,42 @@
           const j = await OpusServer.api('/api/account/reset-code', {}); this.shownCode = j.code || ''; this.info = '新识别码：' + (this.shownCode || '-'); this.say('识别码已重置，旧码失效');
         } else if (what === 'upload') {
           if (!Account.serverAccount()) throw new Error('先登录账号');
-          const prof = smallData.collect(), sz = smallData.sizeOf(prof);
-          if (sz > SMALL_MAX) throw new Error('小数据共 ' + sz + ' 字符，超过约 32 KB 上限：自定义皮肤图太大，删掉几张本地皮肤再传');
+          const prof = smallData.collect(), sz = smallData.sizeOf(prof), over = smallData.overKey(prof);
+          if (over) throw new Error('「' + smallData.label(over) + '」超过 32 KB 上限：请精简后再传');
+          if (sz > SMALL_MAX) throw new Error('云端小数据共约 ' + smallSizeText(sz) + '，超过 32 KB 上限：请删掉几张本地皮肤，或精简手绘披风 / AI 配置后再传');
           const j = await OpusServer.api('/api/account/profile-put', { profile: prof });
-          this.info = '已上传（' + sz + ' 字符，' + new Date(j.at || Date.now()).toLocaleString() + '）';
-          this.say('云端小数据已保存：设置 / 皮肤披风 / 本地 AI 配置');
+          await syncAccountProfile(prof.ls);
+          this.info = '已上传 · ' + smallSizeText(sz) + ' / 32 KB · ' + new Date(j.at || Date.now()).toLocaleString();
+          this.say('云端小数据已保存：设置/键位/触控布局 · 外观与手绘披风 · 本地皮肤 · AI 配置与授权偏好');
         } else if (what === 'download') {
           if (!Account.serverAccount()) throw new Error('先登录账号');
           const j = await OpusServer.api('/api/account/profile-get', {});
           if (!j.profile || !j.profile.ls) throw new Error('云端还没有保存过小数据');
-          const n = smallData.apply(j.profile);
-          this.busy = false; this.layout();
-          this.info = '已恢复 ' + n + ' 项（' + new Date(j.at || Date.now()).toLocaleString() + '）';
-          this.say('已从云端恢复设置 / 皮肤 / 本地 AI 配置，正在重新载入…');
+          const r = smallData.apply(j.profile), failedN = r.failed.length;
+          this.info = '已恢复 ' + r.n + ' 项' + (failedN ? ('，' + failedN + ' 项写入失败') : '') + '（' + new Date(j.at || Date.now()).toLocaleString() + '）';
+          if (failedN) {
+            this.busy = false; if (this.game.ui.screen === this) this.layout();
+            this.say('有 ' + failedN + ' 项没能写入本机（' + r.failed.map((k) => smallData.label(k)).join('、') + '）：本地存储空间不足？清理空间后再点「恢复小数据」', true);
+            return;
+          }
+          // 2.4.8：把恢复后的外观与设置同步到服务器账号，避免重载后皮肤仍被账号旧值盖住、下次登录设置又被改回旧的
+          await syncAccountProfile(j.profile.ls);
+          // 2.4.8：在游戏里（暂停菜单 → 选项 → 账号…）恢复小数据时，重新载入前先保存当前世界，避免刚玩的进度丢失
+          if (this.game && this.game.state === 'play' && this.game.worldMeta) {
+            this.busy = true; this.note = '小数据已恢复，正在保存当前世界…'; this.noteColor = '#A0A0A0';
+            if (this.game.ui.screen === this) this.layout();
+            let saved = false;
+            try { saved = await this.game.saveWorld(true); } catch (e) { saved = false; }
+            if (!saved) {
+              this.busy = false; if (this.game.ui.screen === this) this.layout();
+              this.say('小数据已恢复，但当前世界保存失败，已取消自动重新载入；请先手动保存并退出，再重新打开游戏', true);
+              return;
+            }
+          }
+          // (不再让上一页排队的账号设置同步覆盖刚恢复的小数据)
+          try { if (typeof Account !== 'undefined' && Account.setT) clearTimeout(Account.setT); } catch (e) { }
+          this.busy = false; if (this.game.ui.screen === this) this.layout();
+          this.say('已从云端恢复设置 / 外观 / 本地皮肤 / AI 配置，正在重新载入…');
           setTimeout(() => { try { location.reload(); } catch (e) { } }, 900);
           return;
         }
@@ -759,7 +839,7 @@
         y0 = 152;
         lines.push('当前账号：' + (Account.name || '?') + '  （服务器 #' + ((Account.data && Account.data.id) || '?') + '，外观/解锁默认全开）');
         lines.push('连接状态：已连接服务器 · 免费 AI 自动启用');
-        lines.push('云端小数据 = 设置·皮肤披风（≤32KB）；世界存档在世界列表「云端」手动上传（2 槽 × 25 MB）');
+        lines.push('云端小数据 = 设置/键位/触控布局 · 外观与手绘披风 · 本地皮肤 · AI 配置与偏好（≤32KB）；世界存档用世界列表「云端」（2 槽 × 25 MB）');
       }
       if (this.info) lines.push(fitText(this.info, ui.w - 12));
       lines.forEach((t, i) => Font.center(ui.ctx, fitText(t, ui.w - 12), cx, y0 + i * 13, '#B8D8F0'));

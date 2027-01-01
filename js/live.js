@@ -69,8 +69,10 @@ Live.load();
     if (sp) this.splash = sp; else if (this.liveSplash) this.splash = SPLASHES[(Math.random() * SPLASHES.length) | 0];
     this.liveSplash = !!sp;
     if (!Live.on('client.feedback')) {
-      const fb = this.widgets.find((w) => w.label === '反馈问题'), sk = this.widgets.find((w) => w.label === '皮肤和装饰');
-      if (fb) { this.widgets.splice(this.widgets.indexOf(fb), 1); if (sk && sk.y === fb.y) sk.w = fb.x + fb.w - sk.x; }
+      // 2.4.3: 皮肤和装饰 is a 48-wide button on a 4-button row now - just remove 反馈问题, do not stretch it
+      // (stretching would cover 公屏 / 模组 on the same row)
+      const fb = this.widgets.find((w) => w.label === '反馈问题');
+      if (fb) this.widgets.splice(this.widgets.indexOf(fb), 1);
     }
   };
   TitleScreen.prototype.drawExtra = function (ui) {

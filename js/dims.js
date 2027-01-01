@@ -238,6 +238,7 @@ Game.prototype.portalValid = function (x, y, z) {
 // player standing in portal blocks
 Game.prototype.tickPortals = function () {
   const p = this.player, w = this.world, b = p.box();
+  if (this.dim==='end' && this.worldMeta && this.tickCount%20===0) this.endGates();
   if (!p.portalT) p.portalT = 0;
   let inNether = false, inEnd = false;
   for (let x = Math.floor(b[0]); x <= Math.floor(b[3]); x++) for (let y = Math.floor(b[1]); y <= Math.floor(b[4]); y++) for (let z = Math.floor(b[2]); z <= Math.floor(b[5]); z++) {
@@ -245,6 +246,7 @@ Game.prototype.tickPortals = function () {
     if (id === 170) inNether = true;
     else if (id === 175 && b[1] < y + 0.75) inEnd = true;
   }
+  if(inEnd && this.dim==='end' && !p.portalLock && this.useEndGate(...p.pos.map(Math.floor))) return;
   if (inEnd && !p.portalLock) { p.portalLock = true; this.enterEndPortal(); return; }
   if (inNether && p.deathTime === 0) {
     if (!p.portalLock) {
@@ -369,17 +371,20 @@ Game.prototype.dragon = function () { return this.dim === 'end' ? this.entities.
 Game.prototype.onDragonKilled = function (dr) {
   const w = this.world, end = this.worldMeta.end, first = !end.dragonKilled;
   end.dragonKilled = true;
+  this.endGates();
   const yb = w.podiumY() - 1;
   for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) { const d = Math.hypot(x, z); if (d <= 2.5 && (x || z)) w.setBlock(x, yb + 1, z, 175, 0); }
   if (first) { w.setBlock(0, yb + 5, 0, 176, 0); this.dropXp(0.5, yb + 3, 0.5, 12000); } else this.dropXp(0.5, yb + 3, 0.5, 500);
   this.grant('free_end');
-  this.ui.message('末影龙被击败了！中央的返回传送门已经开启。', '#FFFF55');
+  this.ui.message('末影龙被击败了！中央返回门已开启。向 X 40、Z 8 的折跃门投掷末影珍珠可去外岛。', '#FFFF55');
   this.flushMesh();
 };
 Game.prototype.leaveEnd = function () {
   const end = this.worldMeta.end;
   const go = () => {
-    const s = this.player.spawn;
+    // (2.4.7: /clearspawnpoint leaves p.spawn null - fall back to the world spawn, as a respawn does)
+    const p = this.player, m = this.worldMeta || {};
+    const s = (Array.isArray(p.spawn) && p.spawn.length >= 3) ? p.spawn : ((Array.isArray(m.worldSpawn) && m.worldSpawn.length >= 3) ? m.worldSpawn : ((Array.isArray(m.spawn) && m.spawn.length >= 3) ? m.spawn : [p.pos[0], p.pos[1], p.pos[2]]));
     // (placed as a respawn is, beside the bed if there is one: climbing out of blocks put it on the roof)
     this.changeDimension('overworld', [s[0] + 0.5, s[1], s[2] + 0.5], () => { this.player.respawnGround = true; this.respawnSettle(); });
   };
@@ -670,3 +675,49 @@ class CreditsScreen extends MenuScreen {
   }
   mouseDown() { }
 }
+
+// A paired passage within the End. Only place the frames in empty space.
+Game.prototype.endGates = function () {
+  const w=this.world, end=this.worldMeta.end;
+  if (!end.dragonKilled) return;
+  const gates=end.opusGates || (end.opusGates={});
+  for (const x of [40,1032]) {
+    if (!w.isLoaded(x,8) || gates[x]) continue;
+    for(let y=68;y<HEIGHT-4;y++) {
+      let free=true;
+      for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++) for(let h=-2;h<=2;h++)
+        if(w.getBlock(x+i,y+h,8+j)) free=false;
+      if(!free) continue;
+      for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++) w.setBlock(x+i,y-2,8+j,172,0,0);
+      for(const h of [-1,1]) {
+        for(const [i,j] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) w.setBlock(x+i,y+h,8+j,6,0,0);
+        w.setBlock(x,y+2*h,8,6,0,0);
+      }
+      w.setBlock(x,y,8,175,0,0);
+      gates[x]=y;
+      break;
+    }
+  }
+};
+Game.prototype.useEndGate = function(x,y,z) {
+  const end=this.worldMeta && this.worldMeta.end;
+  if(this.dim!=='end'||z!==8||!end||!end.opusGates||end.opusGates[x]!==y||this.world.getBlock(x,y,z)!==175) return false;
+  if(this.state!=='play'||this.p2pGuest||this.net) return false;
+  const tx=x===40?1032:40;
+  this.changeDimension('end',[tx+2.5,70,8.5],()=>{
+    this.endGates();
+    const w=this.world, base=end.opusGates[tx]||68;
+    let dest;
+    for(let r=2;r<=6 && !dest;r++) for(const sign of [1,-1]) {
+      const i=tx+r*sign,h=w.surfaceY(i,8,true);
+      if(h>0 && h<HEIGHT-3 && SOLIDCUBE[w.getBlock(i,h,8)] && !w.getBlock(i,h+1,8)&&!w.getBlock(i,h+2,8)) { dest=[i+.5,h+1,8.5]; break; }
+    }
+    if(!dest) {
+      const h=Math.min(HEIGHT-4,Math.max(base,w.surfaceY(tx+2,8,true)+1));
+      w.setBlock(tx+2,h,8,172,0,0);dest=[tx+2.5,h+1,8.5];
+    }
+    this.player.pos=dest; this.player.prev=dest.slice();
+    this.ui.message(tx===40?'已返回末地主岛':'已抵达末地外岛，用末影珍珠穿过折跃门即可返回','#BBAAFF');
+  });
+  return true;
+};

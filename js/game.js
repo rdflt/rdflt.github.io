@@ -17,12 +17,12 @@ const ADVANCEMENTS = {
 };
 
 const TUTORIAL = [
-  { title: '移动', text: '使用 W A S D 键四处走走', touch: '用左下角的摇杆四处走走', icon: 'grass_block', done: (g) => g.tutStat.moved > 8 },
-  { title: '获取木头', text: '对着树干按住鼠标左键', touch: '准星对准树干，按住右下的攻击按钮', icon: 'oak_log', done: (g) => g.adv.wood },
+  { title: '移动', text: '使用 W A S D 键四处走走', touch: (g, m) => /^dpad/.test(m) ? '用左下角的方向键四处走走' : '用左下角的摇杆四处走走', icon: 'grass_block', done: (g) => g.tutStat.moved > 8 },
+  { title: '获取木头', text: '对着树干按住鼠标左键', touch: (g, m) => /Aim$/.test(m) ? '准星对准树干，按住右下的攻击按钮' : '用手指按住树干不放，挖掘它', icon: 'oak_log', done: (g) => g.adv.wood },
   { title: '打开物品栏', text: '按 E 键打开物品栏', touch: '点快捷栏右侧的 … 按钮', icon: 'chest', done: (g) => g.tutStat.inv },
   { title: '合成木板', text: '用左侧配方书或 2x2 合成格', icon: 'oak_planks', done: (g) => g.tutStat.planks },
   { title: '制作工作台', text: '用 4 个木板合成工作台', icon: 'crafting_table', done: (g) => g.adv.crafting_table },
-  { title: '制作木镐', text: '放下工作台，右键打开它', touch: '放下工作台，对准它点使用按钮', icon: 'wooden_pickaxe', done: (g) => g.adv.pickaxe },
+  { title: '制作木镐', text: '放下工作台，右键打开它', touch: (g, m) => /Aim$/.test(m) ? '放下工作台，对准它点使用按钮' : '放下工作台，轻点一下它打开', icon: 'wooden_pickaxe', done: (g) => g.adv.pickaxe },
 ];
 // the vanilla-state crops a random tick grows (Game.cropTick; wheat is the old block 64)
 const CROP_TICK = /^(carrots|potatoes|beetroots|torchflower_crop|pitcher_crop|melon_stem|pumpkin_stem|sweet_berry_bush)$/;
@@ -234,6 +234,7 @@ class Game {
     this.renderer.clearSections();
   }
   startTitle() {
+    this.jingPartner = null;
     this.state = 'title'; this.saveQ = null; // (an autosave spread over frames - autosaveStart - held the world it left)
     if (this.ui) this.ui.pinned = null; this.pendingPin = null;
     // the title background is a vanilla-terrain world: the panorama's seed and camera, so the panorama is on
@@ -315,6 +316,10 @@ class Game {
     }
     if (!meta) return;
     this.ui.open(new LoadingScreen(this, '正在载入世界…'));
+    // initDims resets dimData before awaiting the chunk index. Stop the old
+    // world tick and autosave until the new player and dimension are ready.
+    if (this.state === 'play') { this.state = 'switching'; this.saveQ = null; }
+    this.jingPartner = null;
     this.worldMeta = meta;
     if (this.world) this.unloadAll();
     this.entities = []; this.particles.list = []; this.sleeping = null; this.portalOverlay = 0;
@@ -331,13 +336,18 @@ class Game {
     this.weatherTimer = meta.weatherTimer > 0 ? meta.weatherTimer : this.weatherSpan(this.rainTarget); // (saved like vanilla's rainTime)
     this.adv = meta.adv || {}; this.stats = meta.stats || { kills: 0, placed: 0, mined: 0 };
     this.tutorial = meta.tutorial ?? (meta.mode === 'survival' && !['mc', 'vet'].includes(this.settings.playerKind) ? 0 : -1); this.tutStat = { moved: 0 }; // (onboard.js: players who know the game skip it)
-    let sp = meta.spawn;
-    if (!sp) {
-      if (meta.gen === 2) { const [x, z] = await this.genSpawn(); sp = [x, 200, z]; }
-      else sp = this.findSpawn();
+    // 2.4.7: the world spawn and the player's respawn point are two different things (vanilla). Old saves only had
+    // meta.spawn, which saveWorld overwrote with the bed / spawnpoint; recover the real world spawn from the seed.
+    let sp = Array.isArray(meta.spawn) && meta.spawn.length >= 3 ? meta.spawn : null;
+    let ws = Array.isArray(meta.worldSpawn) && meta.worldSpawn.length >= 3 ? meta.worldSpawn : null;
+    if (!ws) {
+      if (meta.gen === 2) { const [x, z] = await this.genSpawn(); ws = [x, 200, z]; }
+      else ws = this.findSpawn();
+      meta.worldSpawn = [...ws];
     }
+    if (!sp) sp = ws;
     const p = this.player = new Player(this, sp[0] + 0.5, sp[1], sp[2] + 0.5);
-    p.spawn = sp;
+    p.spawn = [...sp]; p.spawnDim = null;
     if (meta.player) {
       const d = meta.player;
       p.pos = [...d.pos]; p.prev = [...d.pos]; p.yaw = d.yaw; p.pitch = d.pitch;
@@ -348,6 +358,7 @@ class Game {
       p.inv.normalize();
       for (const [k, a, t, amb] of d.effects || []) p.addEffect(k, a, t, amb);
       p.absorption = d.absorption || 0; p.bedSpawn = !!d.bedSpawn; p.spawnYaw = d.spawnYaw;
+      p.spawnDim = p.bedSpawn ? null : (d.spawnDim === 'nether' || d.spawnDim === 'end' ? d.spawnDim : null);
       p.air = 300;
       // saved dead (left from the death screen, the page closed): dead again, with the death screen (vanilla) - it
       // came back alive with no health, a hardcore player too: "极限模式死后退出重进能复活"
@@ -389,6 +400,19 @@ class Game {
     try { this.worldMeta.icon = cv.toDataURL('image/png'); Promise.resolve(DB.putWorld(this.worldMeta)).catch(() => { }); } catch (e) { }
   }
   async saveWorld(quiet) {
+    // collectDimSave consumes the dirty list. A second save must wait for
+    // the first write to commit or put failed chunks back on that list.
+    const world = this.worldMeta;
+    if (!world || this.state !== 'play') return false;
+    while (this.pendingWorldSave) {
+      await this.pendingWorldSave;
+      if (this.worldMeta !== world || this.state !== 'play') return false;
+    }
+    this.pendingWorldSave = this.writeWorld(quiet);
+    try { return await this.pendingWorldSave; }
+    finally { this.pendingWorldSave = null; }
+  }
+  async writeWorld(quiet) {
     // (an autosave being spread over frames is overtaken: this save encodes and writes all of it - autosaveStart)
     this.saveQ = null;
     if (!this.worldMeta || this.state !== 'play') return false;
@@ -396,14 +420,17 @@ class Game {
     const lists = this.collectDimSave();
     const m = this.worldMeta;
     m.lastPlayed = Date.now(); m.time = this.worldTime; m.mode = this.mode; m.difficulty = this.difficulty; m.weather = this.weather; m.rainTarget = this.rainTarget; m.weatherTimer = Math.round(this.weatherTimer);
-    m.spawn = p.spawn; m.adv = this.adv; m.stats = this.stats; m.tutorial = this.tutorial;
+    const ws = (Array.isArray(m.worldSpawn) && m.worldSpawn.length >= 3) ? m.worldSpawn : (Array.isArray(p.spawn) && p.spawn.length >= 3 ? p.spawn : (Array.isArray(m.spawn) && m.spawn.length >= 3 ? m.spawn : null));
+    if (ws) m.worldSpawn = [...ws];
+    m.spawn = (Array.isArray(p.spawn) && p.spawn.length >= 3) ? [...p.spawn] : (m.worldSpawn ? [...m.worldSpawn] : null);
+    m.adv = this.adv; m.stats = this.stats; m.tutorial = this.tutorial;
     if (this.animalChunks && this.animalChunksFor === m.id) m.animalChunks = [...this.animalChunks];
     // (what an open screen holds for now goes into empty slots of the saved copy - see Ui.pendingStacks)
     let inv = p.inv.slots;
     const pend = this.ui && this.ui.pendingStacks ? this.ui.pendingStacks() : [];
     if (pend.length) { inv = inv.slice(); for (const st of pend) { const i = inv.findIndex((x, j) => j < 36 && !x); if (i >= 0) inv[i] = { ...st }; } }
     m.player = { pos: [...p.pos], yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, xp: p.xp, inv, sel: p.inv.sel, flying: p.flying,
-      effects: p.effects ? [...p.effects].map(([k, e]) => [k, e.amp, e.dur, e.ambient]) : [], absorption: p.absorption || 0, enchSeed: p.enchSeed, bedSpawn: !!p.bedSpawn, spawnYaw: p.spawnYaw };
+      effects: p.effects ? [...p.effects].map(([k, e]) => [k, e.amp, e.dur, e.ambient]) : [], absorption: p.absorption || 0, enchSeed: p.enchSeed, bedSpawn: !!p.bedSpawn, spawnYaw: p.spawnYaw, spawnDim: p.spawnDim || null };
     let done = 0;
     try {
       for (const [sid, list] of lists) { await DB.putChunks(sid, list); done++; }
@@ -424,10 +451,22 @@ class Game {
   }
   async quitToTitle() {
     if (this.net) { this.leaveServer(); return; }
-    await this.saveWorld(true);
-    this.worldMeta = null;
-    this.ui.cursor = null;
-    this.startTitle();
+    if (this.quittingWorld || !this.worldMeta || this.state !== 'play') return;
+    const world = this.worldMeta;
+    this.quittingWorld = true;
+    try {
+      let saved = false;
+      try { saved = await this.saveWorld(true); }
+      catch (e) { this.ui.message('保存失败: ' + String(e), '#FF5555'); }
+      if (this.worldMeta !== world || this.state !== 'play') return;
+      if (!saved) {
+        this.ui.pinMessage('保存失败，已取消退出。请检查存储空间后重试', 6000, '#FF5555');
+        return;
+      }
+      this.worldMeta = null;
+      this.ui.cursor = null;
+      this.startTitle();
+    } finally { this.quittingWorld = false; }
   }
 
   // ---- chunk streaming ------------------------------------------------------------
@@ -503,8 +542,8 @@ class Game {
         if (dx * dx + dz * dz > (R + 2.5) * (R + 2.5)) { // finished chunks only exist out to R + 1.5
           const k = ckey(ch.cx, ch.cz);
           if (ch.modified && w.savedChunks && this.state === 'play') { w.savedChunks.set(k, encodeChunk(ch)); if (w.savedIndex) w.savedIndex.add(k); this.dirtySaved.add(k); }
-          // saved data already on disk is read again if the chunk comes back
-          else if (w.savedIndex && w.savedIndex.has(k) && !this.dirtySaved.has(k)) w.savedChunks.delete(k);
+          // A pending write may still fail. Keep the encoded copy for retries.
+          else if (!this.pendingWorldSave && w.savedIndex && w.savedIndex.has(k) && !this.dirtySaved.has(k)) w.savedChunks.delete(k);
           this.renderer.dropChunk(ch.cx, ch.cz);
           w.chunks.delete(ckey(ch.cx, ch.cz));
           gone.push(ckey(ch.cx, ch.cz));
@@ -514,7 +553,7 @@ class Game {
       if (gone.length && w.useCW && cw && cw.world === w && !cw.failed) cw.post({ type: 'unloaded', epoch: cw.epoch, keys: gone });
       if (gone.length && this.state === 'play') this.parkEntities(new Set(gone));
       // saved data read ahead for chunks that never loaded (the player turned back) is dropped again
-      if (w.savedIndex && w.savedChunks.size > 64) for (const k of [...w.savedChunks.keys()]) {
+      if (!this.pendingWorldSave && w.savedIndex && w.savedChunks.size > 64) for (const k of [...w.savedChunks.keys()]) {
         if (w.chunks.has(k) || this.dirtySaved.has(k)) continue;
         const dx = Math.floor(k / 65536) - 32768 - pcx, dz = (k % 65536) - 32768 - pcz;
         if (dx * dx + dz * dz > (R + 8) * (R + 8)) w.savedChunks.delete(k);
@@ -736,8 +775,8 @@ class Game {
           const x = Math.floor(p.pos[0]), z = Math.floor(p.pos[2]);
           let y = HEIGHT - 2;
           while (y > 0 && !BLOCKS[this.world.getBlock(x, y, z)].solid && !IS_FLUID[this.world.getBlock(x, y, z)]) y--;
-          p.pos[1] = y + 1; p.prev[1] = y + 1; p.spawn = [x, y + 1, z]; p.needsGround = false;
-          this.worldMeta.spawn = p.spawn;
+          p.pos[1] = y + 1; p.prev[1] = y + 1; p.spawn = [x, y + 1, z]; p.spawnDim = null; p.bedSpawn = false; p.needsGround = false;
+          this.worldMeta.worldSpawn = [...p.spawn]; this.worldMeta.spawn = [...p.spawn];
           if (this.worldMeta.bonus && !this.worldMeta.bonusPlaced) { this.worldMeta.bonusPlaced = true; this.placeBonusChest(x, z); }
         }
         // (warm the pack's player preview and the item icons behind the loading screen: their first build was
@@ -755,7 +794,7 @@ class Game {
         if (!this.headlessHost && typeof DynRes !== 'undefined') DynRes.reset(this);
         // the room service's sponsor line, held on the chat's bottom row from the moment the world shows
         if (this.pendingPin) { const q = this.pendingPin; this.pendingPin = null; this.ui.pinMessage(q.text, q.ms); }
-        if (this.welcome) { this.welcome = false; this.ui.message(`欢迎来到 ${this.worldMeta.name}！` + (touchOn(this) ? '点右上角的暂停 → 游戏说明 查看触屏操作。' : '按 H 查看操作说明。'), '#FFFF55'); }
+        if (this.welcome) { this.welcome = false; this.ui.message(`欢迎来到 ${this.worldMeta.name}！` + (touchOn(this) ? '点屏幕上方中间的暂停键 → 游戏说明 查看触屏操作。' : '按 H 查看操作说明。'), '#FFFF55'); }
         if (this.pendingDbNote) { const dn = this.pendingDbNote; this.pendingDbNote = ''; this.ui.message(dn, '#FFFF55'); }
         // opened as a file: no background threads, so world generation runs here and stutters
         if (location.protocol === 'file:' && !this.fileHint) { this.fileHint = true; this.ui.message('当前是直接打开 index.html 的方式，浏览器不允许后台线程，地形生成会让游戏很卡。请双击“启动游戏.bat”启动（会自动开本地服务器）。', '#FF5555'); }
@@ -876,6 +915,8 @@ class Game {
       if (!e.alwaysTick && (!this.world.isLoaded(Math.floor(e.pos[0]), Math.floor(e.pos[2])) || !this.world.isLoaded(Math.floor(e.pos[0]) + 16, Math.floor(e.pos[2])) || !this.world.isLoaded(Math.floor(e.pos[0]) - 16, Math.floor(e.pos[2])))) { e.savePrev(); continue; }
       this.tickEntity(e);
     }
+    if (this.worldMeta && this.worldMeta.jingPartner && typeof JingSurvival !== 'undefined')
+      this.guard('生存伙伴', () => JingSurvival.tick(this));
     this.guard('passengers', () => this.seatPassengers());
     // (every monster, as vanilla's peaceful: some count as monsters by their spawn category only - they stayed and attacked)
     if (this.difficulty === 0) for (const e of this.entities) if (e instanceof Mob && (e.T.hostile || e.T.cat === 'monster')) e.dead = true;
@@ -1698,7 +1739,6 @@ class Game {
     // a block to choke in over the head or the foot: no sleeping, no spawn point (vanilla ServerPlayer.bedBlocked)
     const choke = (a, b) => { const id = w.getBlock(a, y + 1, b); return !!(SOLIDCUBE[id] && AOCUBE[id]); };
     if (choke(hx, hz) || choke(hx - D2[0], hz - D2[2])) { this.ui.actionBar = { text: '这张床已被阻挡', t: performance.now() }; return; }
-    p.spawn = [hx, y + 1, hz]; p.bedSpawn = true; p.spawnYaw = p.yaw;
     // vanilla Level.isDarkOutside: the sky darkened by 4 or more - 12523 to 23477 in clear weather, 12002 to 23998 in
     // rain, all day in a thunderstorm (/weather thunder: "雷暴不能入睡", feedback 11-03/08). (Once 23459 to 1000 of the
     // morning counted as night too, and a player just woken could lie down again at once)
@@ -1708,9 +1748,12 @@ class Game {
     const tt = this.dayTime() < 133 ? this.dayTime() + 24000 : this.dayTime(), NM = 0.26666668;
     let sky = 15 * (tt <= 11867 ? 1 : tt < 13670 ? 1 + (NM - 1) * (tt - 11867) / 1803 : tt <= 22330 ? NM : NM + (1 - NM) * (tt - 22330) / 1803);
     sky += (rain - thunder) * 0.3125 * (4 - sky); sky += thunder * 0.52734375 * (4 - sky);
-    if (Math.floor(15 - sky) < 4) { this.ui.actionBar = { text: '你只能在夜间或雷暴中入睡（已设置重生点）', t: performance.now() }; return; }
+    if (Math.floor(15 - sky) < 4) { this.ui.actionBar = { text: '你只能在夜间或雷暴中入睡', t: performance.now() }; return; }
     const danger = this.entities.some(e => e instanceof Mob && e.T.hostile && e.deathTime === 0 && Math.abs(e.pos[0] - hx) < 8 && Math.abs(e.pos[1] - y) < 5 && Math.abs(e.pos[2] - hz) < 8);
     if (danger) { this.ui.actionBar = { text: '你现在不能休息，周围有怪物在游荡', t: performance.now(), color: '#FF5555' }; return; }
+    // vanilla ServerPlayer.startSleeping: the respawn point is set only when the sleep actually starts (a daytime /
+    // blocked click did set it here before - it did not in vanilla)
+    p.spawn = [hx, y + 1, hz]; p.bedSpawn = true; p.spawnDim = null; p.spawnYaw = p.yaw;
     this.sleeping = { x: hx + 0.5, y: y + 0.5625, z: hz + 0.5, t: 0, rot: meta & 3, bed: [hx, y, hz] };
     p.vel = [0, 0, 0];
     p.hurtTime = 0; // (wakes a new hurt only: the last one's count doesn't go down in bed - the player got up at once)
@@ -1827,16 +1870,36 @@ class Game {
     if (p.clearEffects) p.clearEffects();
     setTimeout(() => { if (this.state === 'play') this.ui.open(new DeathScreen(this)); }, 1000);
   }
-  respawn() {
-    const p = this.player, s = p.spawn;
-    if (this.net) { this.net.send({ t: 'respawn' }); p.deathTime = 0; this.ui.close(); return; } // the server places us
+  // 2.4.7: where a dead player comes back - their own respawn point (bed / /spawnpoint) when still set, otherwise the
+  // world spawn. (p.spawn used to be read as-is: /clearspawnpoint set it to null and the next respawn threw TypeError)
+  respawnPoint() {
+    const p = this.player, m = this.worldMeta || {};
+    const ok = (v) => Array.isArray(v) && v.length >= 3 && Number.isFinite(+v[0]) && Number.isFinite(+v[1]) && Number.isFinite(+v[2]);
+    const world = ok(m.worldSpawn) ? m.worldSpawn : (ok(m.spawn) ? m.spawn : null);
+    if (p.bedSpawn && ok(p.spawn)) return { dim: 'overworld', pos: [...p.spawn] };
+    if (ok(p.spawn)) return { dim: (p.spawnDim === 'nether' || p.spawnDim === 'end') ? p.spawnDim : 'overworld', pos: [...p.spawn] };
+    if (world) return { dim: 'overworld', pos: [...world] };
+    return { dim: 'overworld', pos: [Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2])] };
+  }
+  respawn(thenTitle) {
+    const p = this.player, t = this.respawnPoint(), s = t.pos;
+    if (this.net) { this.net.send({ t: 'respawn' }); p.deathTime = 0; this.ui.close(); if (thenTitle) this.quitToTitle(); return; } // the server places us
+    // (/clearspawnpoint leaves p.spawn null: after this respawn the effective point is the world spawn; materialise it
+    // so every later reader (save, teleport, friends' code) sees a real position again)
+    if (!(Array.isArray(p.spawn) && p.spawn.length >= 3)) { p.spawn = [...s]; p.spawnDim = t.dim === 'overworld' ? null : t.dim; }
     p.health = 20; p.food = 20; p.saturation = 5; p.deathTime = 0; p.fire = 0; p.air = 300; p.fallDist = 0; p.dead = false;
     this.ui.close();
     // (the spot is settled by respawnSettle once its chunks are here - the bed checked then, wherever it is)
-    if (this.dim !== 'overworld') { this.changeDimension('overworld', [s[0] + 0.5, s[1], s[2] + 0.5], () => { p.respawnGround = true; this.respawnSettle(); }); return; }
+    // 2.4.7: dying in another dimension and clicking 标题屏幕 called respawn() (an async dimension switch) and
+    // quitToTitle() at once: saveWorld saw state 'switching', saved nothing and the title opened over the loading
+    // dimension. When the respawn changes dimension, wait for it to finish, then leave.
+    // (onDimReady runs just before state becomes 'play' in the same loading tick: saveWorld would see 'loading' and
+    // refuse, so leave on the next task, when the state is 'play' and the save really happens)
+    if (this.dim !== t.dim) { this.changeDimension(t.dim, [s[0] + 0.5, s[1], s[2] + 0.5], () => { p.respawnGround = true; this.respawnSettle(); if (thenTitle) setTimeout(() => { if (this.state === 'play' && this.worldMeta) this.quitToTitle(); }, 0); }); return; }
     p.pos = [s[0] + 0.5, s[1], s[2] + 0.5]; p.prev = [...p.pos]; p.vel = [0, 0, 0];
     p.respawnGround = true;
     this.respawnSettle();
+    if (thenTitle) this.quitToTitle();
   }
   // after a respawn, once the spot's chunks are here (at once if they are): at a bed, beside it if the bed is still
   // there with room to get up, else the world's spawn (vanilla findRespawnAndUseSpawnBlock - the bed was checked only
@@ -1864,7 +1927,9 @@ class Game {
       // (the side to get up on by the way one faced when the spawn was set, as vanilla RespawnData.yaw)
       const bed = BLOCKS[w.getBlock(s[0], s[1] - 1, s[2])], at = bed && bed.bed && this.bedStandUp(head, m & 3, p.spawnYaw ?? p.yaw);
       if (at) { p.pos = at; p.prev = [...at]; p.vel = [0, 0, 0]; p.respawnGround = false; this.faceBed(head); return; }
-      p.bedSpawn = false; p.spawn = (this.worldMeta && this.worldMeta.spawn) || s; this.ui.message('你的床已丢失或被阻挡', '#FFFFFF');
+      p.bedSpawn = false; p.spawnDim = null;
+      const mw = this.worldMeta || {}, home = (Array.isArray(mw.worldSpawn) && mw.worldSpawn.length >= 3) ? mw.worldSpawn : ((Array.isArray(mw.spawn) && mw.spawn.length >= 3) ? mw.spawn : s);
+      p.spawn = [...home]; this.ui.message('你的床已丢失或被阻挡', '#FFFFFF');
       const t = p.spawn; p.pos = [t[0] + 0.5, t[1], t[2] + 0.5]; p.prev = [...p.pos]; p.vel = [0, 0, 0];
       return this.respawnSettle();
     }
@@ -2198,18 +2263,23 @@ class Game {
     }
   }
   breakBlock(x, y, z, natural, silent) {
+    return this.breakLocalBlock(x, y, z, natural, silent, null);
+  }
+  breakLocalBlock(x, y, z, natural, silent, partner) {
     const w = this.world, id = w.getBlock(x, y, z), meta = w.getMeta(x, y, z);
     if (!id || IS_FLUID[id]) return;
     if (id === 176 && !natural && this.mode !== 'creative') { this.teleportEgg(x, y, z); return; }
     const b = BLOCKS[id];
-    const p = this.player, held = natural ? null : p.inv.held;
+    const p = this.player, held = natural ? null : partner ? partner.data.gear : p.inv.held;
     if (!silent) { Sound.block('break', b.sound, [x + 0.5, y + 0.5, z + 0.5]); this.particles.blockBreak(x, y, z, id, meta); }
     else this.particles.blockBreak(x, y, z, id, meta);
     if (this.mode !== 'creative' || natural) {
       if (natural || this.canHarvest(id, held)) this.dropBlockLoot(x, y, z, id, meta, held);
       if (!natural) {
-        p.exhaust(0.005);
-        if (held && ITEMS[held.id].durability && b.hardness > 0) this.damageHeld(1);
+        if (!partner) p.exhaust(0.005);
+        if (held && ITEMS[held.id].durability && b.hardness > 0) {
+          if (partner) partner.wear(); else this.damageHeld(1);
+        }
         const xp = { coal_ore: [0, 2], deepslate_coal_ore: [0, 2], diamond_ore: [3, 7], deepslate_diamond_ore: [3, 7], redstone_ore: [1, 5], lapis_ore: [2, 5], emerald_ore: [3, 7] }[b.key] || (Array.isArray(b.xp) && b.xp);
         // (the first blocks' xp is a range too: nether quartz / gold ore, the spawner; silk touch gives none, as vanilla)
         if (xp && this.canHarvest(id, held) && !enchLevel(held, 'silk_touch')) this.dropXp(x + 0.5, y + 0.5, z + 0.5, xp[0] + Math.floor(Math.random() * (xp[1] - xp[0] + 1)));
@@ -2340,26 +2410,26 @@ class Game {
     Sound.bow(p.pos);
     this.damageHeld(1);
   }
-  use() {
-    const p = this.player, w = this.world, held = p.inv.held, def = held && ITEMS[held.id];
-    const t = this.target;
-    this.useCd = 4;
-    // entity interaction
-    if (this.targetEntity && this.targetEntity.interact && !(held && ITEMS[held.id] && ITEMS[held.id].spawnEgg)) {
-      if (this.targetEntity.interact(p, held)) { p.swing(); return; }
+  // entity part of "use" (boat / horse / villager / item frame / armor stand / shearing / feeding / bartering);
+  // true when the target entity consumed the interaction. Also called by touch tap on an entity.
+  entityUse(held) {
+    const p = this.player, e = this.targetEntity;
+    if (!e) return false;
+    const def = held && ITEMS[held.id];
+    if (e.interact && !(held && ITEMS[held.id] && ITEMS[held.id].spawnEgg)) {
+      if (e.interact(p, held)) { p.swing(); return true; }
     }
-    if (this.targetEntity && held) {
-      const e = this.targetEntity;
+    if (held) {
       // hand a gold ingot to a piglin to barter
       if (typeof Piglin !== 'undefined' && e instanceof Piglin && held.id === ITEM_KEY.gold_ingot) {
         if (e.give(held)) { if (this.mode !== 'creative') { held.count--; if (!held.count) p.inv.slots[p.inv.sel] = null; } p.swing(); }
-        return;
+        return true;
       }
       if (def.key === 'shears' && e.type === 'sheep' && !e.sheared) {
         e.sheared = true;
         for (let i = 0, n = 1 + ((Math.random() * 3) | 0); i < n; i++) this.dropItem(e.pos[0], e.pos[1] + 1, e.pos[2], makeStack(woolKey(e.woolColor), 1));
         Sound.ev('entity.sheep.shear', e.pos, 1, 1) || Sound.noise(e.pos, { freq: 3000, q: 3, dur: 0.15, vol: 0.4 });
-        this.damageHeld(1); p.swing(); return;
+        this.damageHeld(1); p.swing(); return true;
       }
       if (e.T && e.T.food && held.id === item(e.T.food) && !e.loveT && !e.baby) {
         e.loveT = 600;
@@ -2377,9 +2447,28 @@ class Game {
           for (let i = 0; i < 8; i++) this.particles.spawn('heart', baby.pos[0] + (Math.random() - 0.5), baby.pos[1] + 1 + Math.random() * 0.5, baby.pos[2] + (Math.random() - 0.5), 0, 0.02, 0);
           this.dropXp(baby.pos[0], baby.pos[1] + 0.5, baby.pos[2], 1 + ((Math.random() * 7) | 0));
         }
-        p.swing(); return;
+        p.swing(); return true;
       }
     }
+    return false;
+  }
+  // touch "tap on an entity" in the no-crosshair modes: interact when the entity takes it (board the boat, open the
+  // villager, ...), otherwise the caller falls back to attacking. Keeps the old right-click / attack split.
+  touchTapEntity(e) {
+    const p = this.player;
+    e = e || this.targetEntity;
+    if (!e || this.ui.screen || p.deathTime > 0 || this.mode === 'spectator') return false;
+    const prev = this.targetEntity; this.targetEntity = e;
+    if (this.entityUse(p.inv.held)) { this.useCd = 4; return true; }
+    this.targetEntity = prev || e;
+    return false;
+  }
+  use() {
+    const p = this.player, w = this.world, held = p.inv.held, def = held && ITEMS[held.id];
+    const t = this.target;
+    this.useCd = 4;
+    // entity interaction
+    if (this.entityUse(held)) return;
     // block interaction
     if (t && !p.sneaking) {
       const b = BLOCKS[t.id];

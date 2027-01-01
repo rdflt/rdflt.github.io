@@ -195,6 +195,12 @@ const DPAD_RC = { up: [0, 1], left: [1, 0], sneak: [1, 1], right: [1, 2], down: 
       L.cells = { up: cell(0, 1), left: cell(1, 0), right: cell(1, 2), down: cell(2, 1) };
       if (g.player && !g.player.flying) L.cells.sneak = cell(1, 1);
     }
+    // 2.4.3: chat stays between the thumbs - the lift is where a single row above the left controls would start (kept
+    // up to date for any caller that still reads it; drawChat itself now uses the middle gap on touch screens)
+    try {
+      const ltop = L.stickHome ? L.stickHome.y - L.stickR : (L.cells && L.cells.up ? L.cells.up.y : H * 0.5);
+      L.chatLift = Math.max(0, H - 48 - (ltop - 20));
+    } catch (e) { }
     // joystick: where a thumb starts (floating = the left area; visible / fixed = around the drawn joystick)
     if (L.stickHome) {
       const vis = stickVis(g), moved = !!(off.stick && (off.stick[0] || off.stick[1])) || !!(sc.stick && sc.stick !== 1);
@@ -251,7 +257,31 @@ const DPAD_RC = { up: [0, 1], left: [1, 0], sneak: [1, 1], right: [1, 2], down: 
     const fwd = th.joy && -th.joy.y > 0.35;
     if (fwd && !th.forward) { th.forward = true; pressAction(g, 'forward'); }
     if (!fwd && th.forward) { th.forward = false; releaseAction(g, 'forward'); }
-    th.joySprint = false;
+    // 2.4.2: pushing the stick all the way forward and holding it for a moment starts sprinting (as the
+    // controls comment has always promised). Moving the thumb back or off the stick cancels it at once.
+    const full = !!(th.joy && -th.joy.y >= 0.86 && Math.abs(th.joy.x) <= 0.40);
+    if (!full) { s.sprintAt = 0; th.joySprint = false; }
+  };
+  // the stick can stay still for a whole hold: time the "pushed all the way forward" sprint here, not only on moves
+  const up = P.update;
+  P.update = function (now) {
+    const r = up.apply(this, arguments);
+    try {
+      const th = this.g.touchHeld;
+      if (th) {
+        let held = false;
+        for (const s of this.t.values()) {
+          if (s.kind !== 'stick') continue;
+          held = true;
+          const j = th.joy, full = !!(j && -j.y >= 0.86 && Math.abs(j.x) <= 0.40);
+          if (!full) s.sprintAt = 0;
+          else if (!s.sprintAt) s.sprintAt = now;
+          if (s.sprintAt && now - s.sprintAt >= 350) th.joySprint = true;
+        }
+        if (!held) th.joySprint = false;
+      }
+    } catch (e) { }
+    return r;
   };
   const mp = P.movePlay;
   P.movePlay = function (s, dx, dy) {
@@ -269,7 +299,26 @@ const DPAD_RC = { up: [0, 1], left: [1, 0], sneak: [1, 1], right: [1, 2], down: 
   P.draw = function (ui) {
     dr.call(this, ui);
     const g = this.g;
-    if (!this.on() || g.state !== 'play' || ui.screen || !this.L || !this.L.stickHome) return;
+    if (!this.on() || g.state !== 'play' || ui.screen) return;
+    // 2.4.2: optional compact performance badge for touch players (FPS, plus ping when in a room).
+    if (g.settings.touchPerfHud) {
+      try {
+        const c = ui.ctx, fps = g.fps | 0, n = g.net;
+        const ping = n && Number.isFinite(n.ping) ? Math.round(n.ping) : null;
+        const txt = fps + ' FPS' + (ping === null ? '' : ' · ' + ping + ' ms');
+        const bad = fps < 28 || (ping !== null && ping > 300);
+        // 2.4.3: on a fresh phone the badge sat on the minimap - put it just right of the map when the map is on
+        let x = 4, y = (this.topInset ? this.topInset() : 0) + 4;
+        try {
+          if (typeof Minimap !== 'undefined' && Minimap.on && Minimap.on(g) && Minimap.rect) {
+            const m = Minimap.rect(ui); if (m) { x = m.x + m.w + 4; y = m.y; }
+          }
+        } catch (e) { }
+        c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillRect(x, y, Font.width(txt) + 8, 12);
+        Font.draw(c, txt, x + 4, y + 2, bad ? '#FF8080' : '#E8E8E8');
+      } catch (e) { }
+    }
+    if (!this.L || !this.L.stickHome) return;
     const c = ui.ctx, L = this.L, s = [...this.t.values()].find((q) => q.kind === 'stick'), vis = stickVis(g);
     if (!(s || vis !== 'hide')) return;
     const bx = s ? s.bx : L.stickHome.x, by = s ? s.by : L.stickHome.y, R = L.stickR;
@@ -293,18 +342,34 @@ const DPAD_RC = { up: [0, 1], left: [1, 0], sneak: [1, 1], right: [1, 2], down: 
       r.fwd = clamp(-th.joy.y, -1, 1); r.strafe = clamp(th.joy.x, -1, 1);
       // (a boat turns at full speed for any sideways push: a thumb a little off straight made it sway - "开船一直晃")
       if (typeof Boat !== 'undefined' && this.player && this.player.vehicle instanceof Boat && Math.abs(r.strafe) < 0.35) r.strafe = 0;
+      if (th.joySprint) r.sprint = true;
     }
     return r;
   };
 })();
 
 // the pause menu: the touch settings one tap away (they were four deep - players could not find the sensitivity)
+// 2.4.3: it was a 64 x 18 button cramped into the bottom-left corner; now a full 98 x 20 button in the menu grid
+// (row 4, beside 开本地房间 / 模式 / 房间; or the first free cell next to it), and never overlapping another button.
 (() => {
   const pl = PauseScreen.prototype.layout;
   PauseScreen.prototype.layout = function () {
     pl.call(this);
     const g = this.game, u = g.ui;
-    if (touchOn(g)) this.widgets.push({ x: 4, y: u.h - 22, w: 64, h: 18, label: '触控设置', onClick: () => g.ui.open(new OptionsListScreen(g, this, '触控设置', 'touch')) });
+    if (!touchOn(g)) return;
+    const cx = u.w / 2, y = Math.floor((u.h - 166) / 4) + 50;
+    const overlap = (a, b) => a.x < b.x + b.w + 2 && b.x < a.x + a.w + 2 && a.y < b.y + b.h + 2 && b.y < a.y + a.h + 2;
+    // a full-width row at y+96 (本地房间 / 模式) gives up its right half
+    const full = this.widgets.find((w) => w.y === y + 96 && w.w >= 150 && w.x < cx && w.x + w.w > cx);
+    if (full) {
+      // (two 98-wide keys with the usual 6 gap: cx-102..cx-4 and cx+4..cx+102, same width as a normal row)
+      full.x = cx - 102; full.w = 98;
+      this.widgets.push({ x: cx + 4, y: y + 96, w: 98, h: 20, label: '触控设置', tip: ['按钮大小、透明度、灵敏度、操作模式'], onClick: () => g.ui.open(new OptionsListScreen(g, this, '触控设置', 'touch')) });
+      return;
+    }
+    const cands = [{ x: cx + 4, y: y + 96, w: 98, h: 20 }, { x: cx - 102, y: y + 96, w: 98, h: 20 }, { x: cx + 4, y: y + 120, w: 98, h: 20 }, { x: cx - 102, y: y + 120, w: 98, h: 20 }, { x: cx - 102, y: y + 144, w: 98, h: 20 }];
+    const free = cands.find((c) => !this.widgets.some((w) => overlap(c, w)));
+    if (free) this.widgets.push({ ...free, label: '触控设置', tip: ['按钮大小、透明度、灵敏度、操作模式'], onClick: () => g.ui.open(new OptionsListScreen(g, this, '触控设置', 'touch')) });
   };
 })();
 
@@ -441,7 +506,9 @@ class TouchLayoutScreen extends MenuScreen {
       c.fillStyle = this.drag && this.drag.id === id ? 'rgba(255,210,74,0.5)' : this.sel === id ? 'rgba(255,210,74,0.3)' : 'rgba(255,255,255,0.25)'; c.fillRect(r.x, r.y, r.w, r.h);
       c.strokeStyle = '#000000'; c.strokeRect(r.x - 0.5, r.y - 0.5, r.w + 1, r.h + 1);
       c.strokeStyle = '#FFD24A'; c.strokeRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1);
-      Font.center(c, names[id], r.x + r.w / 2, r.y + r.h / 2 - 4, '#FFFFFF');
+      // 2.4.2: keep a long label (潜行/下降, 跳跃/上升…) from spilling off the screen edge
+      const label = names[id], tw = Font.width(label), lx = clamp(r.x + r.w / 2, tw / 2 + 2, ui.w - tw / 2 - 2);
+      Font.center(c, label, lx, r.y + r.h / 2 - 4, '#FFFFFF');
     }
   }
   onEsc() { if (this.done) this.save(); else this.discard(); }
@@ -480,10 +547,12 @@ function setTouchMode(g, m) {
   g.applySettings(); g.saveSettings();
 }
 function wrapTouchText(str, maxW) {
+  // 2.4.2: Chinese punctuation must not start a new line (the mode description put “，” at the start of line 2).
+  const noStart = '，。、；：！？）】》」』”’…', noEnd = '（【《「『“‘';
   const out = []; let line = '';
   for (const ch of String(str)) {
     if (ch === '\n') { out.push(line); line = ''; continue; }
-    if (line && Font.width(line + ch) > maxW) { out.push(line); line = ch; }
+    if (line && Font.width(line + ch) > maxW && !noStart.includes(ch) && !noEnd.includes(line[line.length - 1])) { out.push(line); line = ch; }
     else line += ch;
   }
   if (line) out.push(line);
@@ -531,14 +600,19 @@ class TouchModeScreen extends MenuScreen {
     const stick = base !== 'dpadTap' ? [Object.assign(bt(() => '摇杆可见性：' + { fixed: '固定（可见摇杆）', show: '可见', hide: '隐藏' }[s.touchStickVis || 'fixed'], () => {
       const o = ['fixed', 'show', 'hide']; s.touchStickVis = o[(o.indexOf(s.touchStickVis || 'fixed') + 1) % o.length];
     }), { tip: ['固定：摇杆一直显示在原位，中心不动（基岩版默认的可见摇杆）', '可见：摇杆闲置时显示在原位，按下后以手指位置为中心', '隐藏：闲置时不显示，按在左半屏时在手指处出现'] })] : [];
+    // 2.4.3: everyday choices first - operation mode, joystick visibility, button size/opacity/sensitivity, sprint
+    // key and the layout editor; display extras (vibration, fps, rotate, perf badge) stay at the bottom of the list.
+    const editBtn = Object.assign(bt('编辑按钮布局…', () => g.ui.open(new TouchLayoutScreen(g, this))), { glowBlue: true });
     return [
       modeBtn, ...stick,
       ...list,
+      editBtn,
       bt(() => '震动：' + (s.vibrate === false ? '关' : '开'), () => { s.vibrate = s.vibrate === false; }),
-      bt('编辑按钮布局…', () => g.ui.open(new TouchLayoutScreen(g, this))),
       Object.assign(bt(() => '帧率上限：' + FpsChoice.label(g, s.maxFps), () => FpsChoice.next(g)),
         { tip: ['越高越流畅，但更耗电、手机更热', '自动：90 / 120 Hz 的屏幕上是 60 帧', '无限制：强制解除自动 60 帧，仍受屏幕刷新率 / 垂直同步限制', '手机热到跟不上时会自动降回 60 帧（选“无限制”时不降）'] }),
       bt(() => '竖着拿手机时旋转画面：' + (s.rotatePortrait === false ? '关' : '开'), () => { s.rotatePortrait = s.rotatePortrait === false; Stage.update(); }),
+      Object.assign(bt(() => '性能角标：' + (s.touchPerfHud ? '开' : '关'), () => { s.touchPerfHud = !s.touchPerfHud; }),
+        { tip: ['在游戏画面显示当前 FPS（小地图开启时在地图右侧）', '联机时同时显示延迟（毫秒），卡顿时一眼能看到'] }),
     ];
   };
 })();

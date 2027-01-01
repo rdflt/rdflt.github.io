@@ -466,7 +466,7 @@ class FpsTestScreen extends MenuScreen {
         if (r.measured && k.f > this.rec) Font.draw(c, fitText('可能跟不上', k.w - 8), k.x + 4, k.y + 28, '#FFAA55');
         if (this.rec === k.f) { c.fillStyle = '#E8B830'; c.fillRect(k.x + k.w - 26, k.y, 26, 10); Font.draw(c, '推荐', k.x + k.w - 25, k.y + 1, '#3A2A00'); }
       }
-      Font.center(c, fitText(this.phone ? '之后可以在 选项 → 控制 → 触屏操作 里改；手机发热跟不上时会自动降到 60 帧' : '之后可以在 选项 → 视频设置 → 最大帧率 里改', ui.w - 8), cx, ui.h - 44, '#808080');
+      Font.center(c, fitText(this.phone ? '之后可以在 选项 → 控制 → 触控设置 里改；手机发热跟不上时会自动降到 60 帧' : '之后可以在 选项 → 视频设置 → 最大帧率 里改', ui.w - 8), cx, ui.h - 44, '#808080');
     }
     for (const w of this.widgets) if (!w.card) ui.button(w);
   }
@@ -515,7 +515,7 @@ class DeviceScreen extends MenuScreen {
       Font.center(c, fitText(k.sub, k.w - 8), k.x + k.w / 2, k.y + 54, '#A0A0A0');
       if (this.detected === k.id) Font.center(c, '检测到的设备', k.x + k.w / 2, k.y + k.h - 14, '#E8B830');
     }
-    Font.center(c, fitText(this.pick === 'pc' ? '选错了也没关系：用手指点屏幕会自动出现触控按钮' : '之后可以在 选项 → 控制 → 触屏操作 里改', ui.w - 8), ui.w / 2, ui.h - 46, '#808080');
+    Font.center(c, fitText(this.pick === 'pc' ? '选错了也没关系：用手指点屏幕会自动出现触控按钮' : '之后可以在 选项 → 控制 → 触控设置 里改', ui.w - 8), ui.w / 2, ui.h - 46, '#808080');
   }
   onEsc() { }
 }
@@ -545,7 +545,7 @@ const Onboarding = {
   },
   afterLogin(g) {
     const s = g.settings;
-    s.onboarded = true; s.seenBuild = GAME_BUILD; g.saveSettings();
+    s.onboarded = true; s.seenBuild = GAME_BUILD; s.touchNewsV = 1; g.saveSettings();
     if (Account.loggedIn) Account.update({ onboard: { kind: s.playerKind } }).catch(() => { });
     if (s.playerKind === 'new' || s.playerKind === 'mc') g.ui.open(new DifferencesScreen(g, () => Onboarding.toTitle(g)));
     else Onboarding.toTitle(g);
@@ -564,10 +564,15 @@ const Onboarding = {
       else {
         // the frame-rate test once (players from before it: FpsTestScreen), then what changed. Not when an invite link
         // opens the join screen (net.js): the next start
-        const title = () => Onboarding.toTitle(this), news = s.seenBuild !== GAME_BUILD && WHATS_NEW[GAME_BUILD];
-        const after = news ? () => this.ui.open(new WhatsNewScreen(this, title)) : title;
+        const title = () => Onboarding.toTitle(this);
+        const legacy = () => {
+          const news = s.seenBuild !== GAME_BUILD && WHATS_NEW[GAME_BUILD];
+          if (news) this.ui.open(new WhatsNewScreen(this, title)); else title();
+        };
+        // 2.4.2: 2.4.0 changed the phone controls; returning players never saw any of it (no prompt existed).
+        const after = s.touchNewsV ? legacy : () => this.ui.open(new WhatsNewScreen(this, legacy, TOUCH_NEWS, () => { s.touchNewsV = 1; }));
         if ((s.fpsTestV || 0) < FPS_TEST_V && !(typeof RoomService !== 'undefined' && RoomService.fromUrl())) setTimeout(() => { if (this.state === 'title') this.ui.open(new FpsTestScreen(this, after)); }, 50);
-        else if (news) setTimeout(after, 50);
+        else setTimeout(after, 50);
       }
     }
     return r;
@@ -576,7 +581,7 @@ const Onboarding = {
 
 // ---- "this version is different": a few pages (players new to it) ----
 const DIFF_PAGES = [
-  ['网页里的操作', '电脑：和原版一样（WASD、鼠标、E 背包、T 聊天）；点一下画面锁定鼠标，Esc 释放', '手机：左下摇杆走路，右边滑动转视角；屏幕中间是准星，右下的攻击按钮挖掘 / 攻击、使用按钮放置 / 使用'],
+  ['网页里的操作', '电脑：和原版一样（WASD、鼠标、E 背包、T 聊天）；点一下画面锁定鼠标，Esc 释放', '手机：默认「点击互动」无准星——左下摇杆 / 方向键移动，拖动屏幕转视角，轻点方块 / 生物；暂停 → 触控设置 → 操作模式 可切换 4 种模式（含准星瞄准）'],
   ['和朋友联机', '多人游戏 → 创建房间，把邀请码或邀请卡片发给朋友；也可以进公开房间', '房主能踢人、禁言、设成员；也可以用自己的单人存档开房间'],
   ['存档和账号', '存档只保存在这台设备的浏览器里；换设备或清缓存前，用右下角「💾 玩家数据」导出 / 导入', '识别码能在任何设备上登录你的账号，请保密'],
   ['皮肤、披风、帮助', '标题界面「皮肤和装饰」：预设皮肤、正版玩家皮肤、原创披风，签到活动的帽子、宠物和前缀', '按 F1 或 暂停 → 游戏说明 查看操作；物品图鉴（背包里的书本按钮）查合成方法'],
@@ -605,11 +610,20 @@ class DifferencesScreen extends MenuScreen {
 const WHATS_NEW = {
   '2026.10.30': ['B站 账号登录、个人识别码、云存档（换设备接着玩）', '原创披风 7 款（三连 / 关注解锁）、正版玩家皮肤', '手机：摇杆、准星 + 攻击 / 使用按钮、横屏', '新手引导、小地图、死亡点、物品图鉴、整理背包', '用单人存档开联机房间、邀请卡片、本地房间'],
 };
+const TOUCH_NEWS = [
+  '手机操作已更新：摇杆 + 轻点互动，轻点船 / 村民 / 门直接交互',
+  '暂停 → 触控设置 → 操作模式：摇杆或方向键、点击互动或准星瞄准 4 种模式',
+  '方向键四角可斜着走；摇杆推到底保持一下自动疾跑',
+  '左侧聊天 / 快捷聊天下方是 AI 键，点开可和 AI 伙伴聊天',
+];
 class WhatsNewScreen extends MenuScreen {
-  constructor(game, next) { super(game, '更新内容'); this.next = next; this.pauses = false; this.titleY = 16; }
+  constructor(game, next, lines, mark) { super(game, '更新内容'); this.next = next; this.lines = lines || null; this.mark = mark || null; this.pauses = false; this.titleY = 16; }
   layout() { const u = this.game.ui; this.widgets = [{ x: u.w / 2 - 100, y: u.h - 30, w: 200, h: 20, label: '知道了', onClick: () => this.done() }]; }
-  done() { this.game.settings.seenBuild = GAME_BUILD; this.game.saveSettings(); const n = this.next; this.next = null; n && n(); }
-  drawExtra(ui) { (WHATS_NEW[GAME_BUILD] || []).forEach((t, i) => Font.center(ui.ctx, fitText('· ' + t, ui.w - 16), ui.w / 2, 40 + i * 14, '#E0E0E0')); }
+  done() {
+    if (this.mark) this.mark(); else this.game.settings.seenBuild = GAME_BUILD;
+    this.game.saveSettings(); const n = this.next; this.next = null; n && n();
+  }
+  drawExtra(ui) { (this.lines || WHATS_NEW[GAME_BUILD] || []).forEach((t, i) => Font.center(ui.ctx, fitText('· ' + t, ui.w - 16), ui.w / 2, 40 + i * 14, '#E0E0E0')); }
   onEsc() { this.done(); }
 }
 

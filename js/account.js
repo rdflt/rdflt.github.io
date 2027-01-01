@@ -287,21 +287,40 @@ const UnlockSparks = {
 // offline: where 离线游玩 goes when it is not next - from the way into multiplayer, back where the player came from
 // (next would ask for the login again, and the same screen came back as if the button did nothing)
 class LoginScreen extends MenuScreen {
-  constructor(game, next, offline) {
-    super(game, '登录'); this.next = next; this.offline = offline; this.pauses = false; this.titleY = 22; this.note = ''; this.noteColor = '#A0A0A0'; this.busy = false; this.inToy = null;
+  constructor(game, next, offline, back) {
+    super(game, '登录'); this.next = next; this.offline = offline; this.backCb = typeof back === 'function' ? back : null; this.pauses = false; this.titleY = 22; this.note = ''; this.noteColor = '#A0A0A0'; this.busy = false; this.inToy = null;
     Toy.ready().then((v) => { this.inToy = v; if (this.game.ui.screen === this) this.layout(); });
     this.mobileOutside = /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent) && !/BiliApp/i.test(navigator.userAgent);
   }
   say(t, bad) { this.note = t; this.noteColor = bad ? '#FF6060' : '#A0A0A0'; }
-  done() { const n = this.next; this.next = null; if (n) n(); else this.game.ui.open(new TitleScreen(this.game)); }
+  // (some call sites pass a screen as the second argument - new LoginScreen(g, this) - so accept both a callback and a screen)
+  done() {
+    const n = this.next; this.next = null; this.offline = null; this.backCb = null;
+    if (typeof n === 'function') n();
+    else if (n && n.game) this.game.ui.open(n);
+    else this.game.ui.open(new TitleScreen(this.game));
+  }
+  // 2.4.3: Esc / 返回 - the screen used to have no way back except logging in or choosing offline
+  back() {
+    const b = this.backCb, off = this.offline, g = this.game;
+    this.next = null; this.backCb = null; this.offline = null;
+    try {
+      if (b) { b(); return; }
+      if (off) { off(); return; }
+      if (g.state === 'play' && typeof PauseScreen !== 'undefined') { g.ui.open(new PauseScreen(g)); return; }
+      g.ui.open(new TitleScreen(g));
+    } catch (e) { g.ui.open(new TitleScreen(g)); }
+  }
   layout() {
     const u = this.game.ui, cx = u.w / 2, y = Math.max(70, Math.floor(u.h / 2 - 40));
     const bili = this.inToy !== false;
+    const codeY = y + (bili ? 28 : 0), offY = codeY + 24, backY = offY + 24;
     this.widgets = [];
     if (bili) this.widgets.push({ x: cx - 110, y, w: 220, h: 24, gold: true, label: () => (this.busy ? '正在登录…' : this.inToy === null ? '正在连接 B站…' : 'B站一键登录（推荐）'), enabled: !this.busy && this.inToy === true, onClick: () => this.bili() });
     this.widgets.push(
-      { x: cx - 110, y: y + (bili ? 30 : 0), w: 220, h: 20, label: '用识别码登录', enabled: !this.busy, tip: ['第一次用 B站登录时会给你一个识别码', '在别的设备、别的浏览器里用它登录同一个账号'], onClick: () => this.game.ui.open(new CodeLoginScreen(this.game, this)) },
-      { x: cx - 60, y: y + (bili ? 62 : 32), w: 120, h: 16, label: '离线游玩', enabled: !this.busy, tip: ['只能玩单人游戏，存档只在这台设备上', '之后随时可以在 选项 → 账号 里登录'], onClick: () => { Account.chooseOffline(); if (this.offline) { this.next = null; this.offline(); } else this.done(); } },
+      { x: cx - 110, y: codeY, w: 220, h: 20, label: '用识别码登录', enabled: !this.busy, tip: ['第一次用 B站登录时会给你一个识别码', '在别的设备、别的浏览器里用它登录同一个账号'], onClick: () => this.game.ui.open(new CodeLoginScreen(this.game, this)) },
+      { x: cx - 60, y: offY, w: 120, h: 20, label: '离线游玩', enabled: !this.busy, tip: ['只能玩单人游戏，存档只在这台设备上', '之后随时可以在 选项 → 账号 里登录'], onClick: () => { Account.chooseOffline(); if (this.offline) { const f = this.offline; this.next = null; this.offline = null; f(); } else this.done(); } },
+      { x: cx - 60, y: backY, w: 120, h: 20, label: '返回', onClick: () => this.back() },
     );
   }
   async bili() {
@@ -321,10 +340,10 @@ class LoginScreen extends MenuScreen {
     const lines = ['登录后可以：联机、换皮肤和披风、免费 AI', '存档保存在这台设备的浏览器里，换设备请用「玩家数据」导出 / 导入'];
     lines.forEach((t, i) => Font.center(c, fitText(t, ui.w - 8), cx, y - 34 + i * 11, i ? '#A0A0A0' : '#FFFFFF'));
     if (this.inToy === false) Font.center(c, fitText(this.mobileOutside ? '手机浏览器里不能用 B站登录：可以用识别码，或者在 B站 App 里打开' : '不在 B站 Toy 页面里：可以用识别码登录', ui.w - 8), cx, y - 12, '#FFD24A');
-    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, y + 96, this.noteColor);
+    if (this.note) Font.center(c, fitText(this.note, ui.w - 8), cx, y + (this.inToy !== false ? 104 : 76), this.noteColor);
     if (typeof GAME_BUILD !== 'undefined') Font.center(c, '版本 ' + GAME_BUILD, cx, ui.h - 12, '#707070'); // (which build a screenshot is from)
   }
-  onEsc() { }
+  onEsc() { this.back(); }
 }
 // the identity code, the one time it is shown
 class CodeShowScreen extends MenuScreen {
@@ -384,7 +403,7 @@ class AccountScreen extends FormScreen {
     this.fields = {}; this.widgets = [];
     if (!Account.loggedIn) {
       this.widgets.push(
-        { x: cx - 100, y: 60, w: 200, h: 24, gold: true, label: '登录', onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new AccountScreen(g, this.parent)))) },
+        { x: cx - 100, y: 60, w: 200, h: 24, gold: true, label: '登录', onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new AccountScreen(g, this.parent)), null, () => g.ui.open(new AccountScreen(g, this.parent)))) },
         { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.back() },
       );
       return;

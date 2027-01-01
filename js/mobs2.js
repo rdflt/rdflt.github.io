@@ -442,6 +442,7 @@ class ThrownPearl extends Entity {
         if (nx > b[0] && nx < b[3] && ny > b[1] && ny < b[4] && nz > b[2] && nz < b[5]) { hit = e; break; }
       }
       const id = this.world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz));
+      if(id===175 && this.owner===g.player && g.useEndGate(Math.floor(nx),Math.floor(ny),Math.floor(nz))) { this.dead=true; return; }
       if (hit || (id && BLOCKS[id].solid) || ny < -60) {
         if (hit) hit.hurt(0.01, { type: 'pearl', attacker: this.owner });
         this.land(); return;

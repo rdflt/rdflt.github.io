@@ -6,13 +6,17 @@
 // port, the quota is full, or the app is closed right after a write, the saved
 // login/server/settings can be lost. MainActivity exposes OpusPrefs backed by
 // SharedPreferences (synchronous commit); here the few keys needed to keep the
-// player signed in are mirrored there and restored before the game boots.
+// player signed in and the cloud small-data keys are mirrored there and restored before the game boots.
 // On the plain web / static build window.OpusPrefs is absent and this does nothing.
 // ---------------------------------------------------------------------------
 (function () {
   var B = window.OpusPrefs;
   if (!B || typeof B.get !== 'function' || typeof B.set !== 'function') return;
-  var KEYS = ['mcjs-account', 'opusmc-server', 'mcjs-settings'];
+  // 2.4.8：除登录/服务器/设置外，云端小数据同步范围内的本机外观、手绘披风、本地皮肤、AI 配置与偏好也写入原生存储，
+  // 避免 WebView localStorage 配额满或端口变化时丢皮肤/AI 配置
+  var KEYS = ['mcjs-account', 'opusmc-server', 'mcjs-settings',
+    'mcjs-look', 'mcjs-localskins', 'mcjs-custom-cape',
+    'opusmc-ai', 'opusmc-ai-own', 'opusmc-ai-scopes', 'opusmc-ai-maxtok', 'opusmc-touch-ring'];
   var ls = window.localStorage;
   var origGet = Storage.prototype.getItem, origSet = Storage.prototype.setItem, origRemove = Storage.prototype.removeItem;
   function ok(k) { return KEYS.indexOf(k) >= 0; }

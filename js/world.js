@@ -889,6 +889,17 @@ class World {
       const wx = x0 + x, wz = z0 + z, d = Math.hypot(wx, wz);
       ch.biome[z * 16 + x] = BI.END;
       const R = 88 + this.nEnd.fbm2(wx / 40, wz / 40, 3) * 12;
+      if (d>=960) {
+        const dx=wx-1032,dz=wz-8, radius=Math.hypot(dx,dz);
+        const field=this.nEnd.fbm2(wx/78,wz/78,3)+Math.min(0,(d-1040)/90);
+        const mass=Math.max(1-radius/48,field-.1);
+        if(mass>0) {
+          const h=56+Math.round(this.nEnd.n2(wx/32,wz/32)*5);
+          for(let i=0;i<3+mass*23;i++) B[((h-i)<<8)|(z<<4)|x]=172;
+          if(BID.chorus_flower && ((Math.imul(wx,7349)^Math.imul(wz,317)^this.seed)&127)===0) B[((h+1)<<8)|(z<<4)|x]=BID.chorus_flower;
+        }
+        continue;
+      }
       if (d >= R) continue;
       const top = this.endTop(wx, wz), thick = Math.sqrt(R * R - d * d) * 0.45 + 3;
       for (let y = Math.max(1, Math.round(top - thick)); y <= top; y++) B[(y << 8) | (z << 4) | x] = 172;

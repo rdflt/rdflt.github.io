@@ -383,11 +383,15 @@ Renderer.prototype.stackIcon = function (id, st) {
 function drawEffectIcons(ui, p) {
   const fx = p && p.effects; if (!fx || !fx.size) return;
   const c = ui.ctx, I = ui.img;
+  // 2.4.3: respect the notch / Toy capsule safe area and start below the top keys (was y=1 under the status bar)
+  const sf = ui.safe ? ui.safe() : { l: 0, r: 0, t: 0, b: 0 };
+  const top = Math.max(1 + sf.t, ui.touch && ui.touch.topInset ? ui.touch.topInset() : 0);
+  const right = ui.w - sf.r;
   let good = 0, bad = 0;
   for (const [k, e] of fx) {
     const E = EFFECTS[k], icon = I['eff_' + k];
     if (!icon || e.hidden) continue;
-    const row = E.kind < 0 ? 1 : 0, x = ui.w - 25 * (row ? ++bad : ++good), y = 1 + row * 26;
+    const row = E.kind < 0 ? 1 : 0, x = right - 25 * (row ? ++bad : ++good), y = top + row * 26;
     const bg = e.ambient ? I.effect_bg_ambient : I.effect_bg;
     if (bg) c.drawImage(bg, x, y);
     // the last 10 seconds: blinking

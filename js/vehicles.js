@@ -528,7 +528,12 @@ const _vPlayerTick = Player.prototype.tick;
 Player.prototype.tick = function (input) {
   const v = this.vehicle;
   if (!v) return _vPlayerTick.call(this, input);
-  if (v.dead || (input.sneak && !this.rideSneak)) { this.dismount(); this.rideSneak = !!input.sneak; return _vPlayerTick.call(this, { ...input, sneak: false }); }
+  if (v.dead || (input.sneak && !this.rideSneak)) {
+    // touching the sneak button (a toggle) gets off: turn the toggle off too, or tapping the boat again while
+    // still crouching is refused by interact() and the player seems unable to get back in
+    if (!v.dead && input.sneak && !this.rideSneak && this.game.touchHeld) this.game.touchHeld.sneak = false;
+    this.dismount(); this.rideSneak = !!input.sneak; return _vPlayerTick.call(this, { ...input, sneak: false });
+  }
   this.rideSneak = !!input.sneak;
   this.savePrev(); this.baseTick();
   if (this.boostT > 0) this.boostT--; // (a rocket's push runs out while riding too - the on-foot tick counts it: equip.js)

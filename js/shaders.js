@@ -304,9 +304,13 @@ in vec3 v_wpos; flat in int v_mat; flat in int v_cls;
 out vec4 o;
 float linZ(float d){ float z = d * 2.0 - 1.0; return 2.0 * u_nf.x * u_nf.y / (u_nf.y + u_nf.x - z * (u_nf.y - u_nf.x)); }
 #ifdef FX_TRANSLUCENT
-// screen-space reflection along R from the surface at wp; a = 0 when it leaves the screen without a hit
+// screen-space reflection along R from the surface at wp; a = 0 when it leaves the screen without a hit.
+// A ray that crosses a surface between two steps is refined by bisection (5 steps): the hit point,
+// and with it the reflection, moves smoothly with the camera instead of jumping from step to step.
+// Hits far away fade into the sky reflection (thin distant geometry would otherwise flicker and swim).
 vec4 ssr(vec3 wp, vec3 R){
-  vec3 rp = wp; float stepL = 0.35;
+  vec3 rp = wp + R * 0.15, rpPrev = rp; float stepL = 0.35;
+  float prevDiff = 0.0, prevRd = 0.0; bool prevHit = false;
   for (int i = 0; i < 32; i++) {
     rp += R * stepL; stepL *= 1.12;
     vec4 cp = u_vp * vec4(rp, 1.0);
@@ -314,12 +318,41 @@ vec4 ssr(vec3 wp, vec3 R){
     vec3 nd = cp.xyz / cp.w; vec2 uv = nd.xy * 0.5 + 0.5;
     if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) break;
     float sd = texture(u_sceneDepth, uv).r;
-    if (sd >= 0.99999) continue;
-    float rd = linZ(nd.z * 0.5 + 0.5), sz = linZ(sd);
-    if (rd > sz && rd - sz < stepL * 2.5 + 0.5) {
-      vec2 ed = abs(uv - 0.5) * 2.0;
-      return vec4(texture(u_sceneColor, uv).rgb, 1.0 - smoothstep(0.75, 1.0, max(ed.x, ed.y)));
+    if (sd >= 0.99999) { prevHit = false; continue; }
+    float rd = linZ(nd.z * 0.5 + 0.5), sz = linZ(sd), diff = rd - sz;
+    bool cross = prevHit && prevDiff <= 0.0 && diff > 0.0;
+    if (cross || (diff > 0.0 && diff < stepL * 2.5 + 0.5)) {
+      vec3 hp = rp;
+      if (cross) {
+        // bisection between the sample in front of the surface and the one behind it
+        vec3 a = rpPrev, b = rp;
+        for (int k = 0; k < 5; k++) {
+          vec3 m = (a + b) * 0.5;
+          vec4 mc = u_vp * vec4(m, 1.0);
+          if (mc.w <= 0.0) break;
+          vec2 muv = mc.xy / mc.w * 0.5 + 0.5;
+          if (muv.x < 0.0 || muv.y < 0.0 || muv.x > 1.0 || muv.y > 1.0) break;
+          float msd = texture(u_sceneDepth, muv).r;
+          if (msd >= 0.99999 || linZ(mc.z / mc.w * 0.5 + 0.5) > linZ(msd)) b = m; else a = m;
+        }
+        hp = (a + b) * 0.5;
+      }
+      vec4 hc = u_vp * vec4(hp, 1.0);
+      if (hc.w > 0.0) {
+        vec2 huv = hc.xy / hc.w * 0.5 + 0.5;
+        if (huv.x >= 0.0 && huv.y >= 0.0 && huv.x <= 1.0 && huv.y <= 1.0) {
+          vec2 ed = abs(huv - 0.5) * 2.0;
+          float fade = 1.0 - smoothstep(0.75, 1.0, max(ed.x, ed.y));
+          fade *= 1.0 - smoothstep(48.0, 96.0, length(hp - wp));
+          // soften the reflection a little (4 bilinear taps): thin reflected edges no longer crawl with the TAA jitter
+          vec2 px = 1.25 / max(u_res, vec2(1.0));
+          vec3 rc = texture(u_sceneColor, huv + vec2(px.x, px.y)).rgb + texture(u_sceneColor, huv + vec2(-px.x, px.y)).rgb
+                  + texture(u_sceneColor, huv + vec2(px.x, -px.y)).rgb + texture(u_sceneColor, huv + vec2(-px.x, -px.y)).rgb;
+          return vec4(rc * 0.25, fade);
+        }
+      }
     }
+    prevHit = true; prevDiff = diff; prevRd = rd; rpPrev = rp;
   }
   return vec4(0.0);
 }
@@ -541,7 +574,7 @@ void main(){
   vec3 ray = worldPos(v_uv, min(d, 0.99999)) - u_cam;
   float lv = sky ? u_maxD : length(ray); vec3 dir = normalize(ray);
   float rayEnd = min(lv, u_maxD), thr = min(u_shadowD, u_maxD);
-  float jit = fract(ign(gl_FragCoord.xy) + u_frame * 0.618034);
+  float jit = ign(gl_FragCoord.xy);
   float acc = 0.0, last = 0.0, lastD = 1.0;
   for (int i = 0; i < 16; i++) {
     if (i >= u_samples) break;
@@ -607,7 +640,7 @@ void main(){
   if (t1 <= t0) { o = vec4(0.0); return; }
   float stepL = max(32.0, (t1 - t0) / 48.0);
   int n = int((t1 - t0) / stepL) + 1;
-  float jit = fract(ign(gl_FragCoord.xy) + u_frame * 0.618034);
+  float jit = ign(gl_FragCoord.xy);
   float VdotS = dot(dir, u_sunVec), sunVis = u_skyK.w, rain = u_cloud.w;
   float v1 = max(sunVis > 0.5 ? VdotS : -VdotS, 0.0), v1m = v1 * (1.0 - rain);
   float v2 = v1 * v1 * abs(sunVis - 0.5) * 2.0, v3 = v2 * (2.5 + rain) + 1.5 * rain, v4 = pow(v1m, 100.0) * sunVis;
@@ -792,6 +825,7 @@ void main(){
 // clamped to this frame's 3x3 neighbourhood so moving things and new views do not smear
 const TAA_FS = POST_HEAD + `
 uniform sampler2D u_cur; uniform sampler2D u_hist; uniform highp sampler2D u_depth; uniform mat4 u_invVPU; uniform mat4 u_prevVP; uniform float u_reset;
+uniform float u_cloudY; uniform int u_cloudOn; uniform sampler2D u_cloudTex;
 void main(){
   vec4 cur = texture(u_cur, v_uv);
   vec3 mn = cur.rgb, mx = cur.rgb;
@@ -803,7 +837,20 @@ void main(){
   vec2 puv = v_uv;
   if (d >= 0.01) {
     vec4 p = u_invVPU * vec4(v_uv * 2.0 - 1.0, min(d, 0.99999) * 2.0 - 1.0, 1.0); p /= p.w;
-    vec4 pc = u_prevVP * vec4(p.xyz, 1.0);
+    vec3 wp = p.xyz;
+    // cloud pixels have depth = far: reproject them on the cloud layer plane (y = u_cloudY, within the
+    // 4000 block cloud view limit), so walking does not slide the history sideways off the clouds
+    if (d >= 0.99999 && u_cloudOn == 1 && texture(u_cloudTex, v_uv).a > 0.02) {
+      vec3 dir = normalize(wp - u_cam);
+      if (abs(dir.y) > 1e-4) {
+        float t = (u_cloudY - u_cam.y) / dir.y;
+        if (t > 0.0) {
+          vec3 cpw = u_cam + dir * t; vec2 hd = cpw.xz - u_cam.xz;
+          if (dot(hd, hd) < 16000000.0) wp = cpw;
+        }
+      }
+    }
+    vec4 pc = u_prevVP * vec4(wp, 1.0);
     puv = pc.xy / pc.w * 0.5 + 0.5;
   }
   float w = 0.9;
@@ -1559,6 +1606,7 @@ class ShaderPack {
       const a = this.target('vol', hw, hh, 'hdr');
       this.pass(this.pVol, a, (bind, P) => {
         bind('u_depth', depth);
+        gl.uniformMatrix4fv(P.u.u_invVP, false, this.invVPU);
         gl.activeTexture(gl.TEXTURE5); gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.shadowTex); gl.bindSampler(5, this.cmpSampler); gl.uniform1i(P.u.u_shadow, 5);
         gl.uniformMatrix4fv(P.u['u_shadowVP[0]'], false, this.shadowVP.subarray(0, 48)); gl.uniform3fv(P.u.u_sunDir, this.sunDir); gl.uniform1fv(P.u['u_shadowRange[0]'], this.shadowRange.subarray(0, 3));
         gl.uniform3fv(P.u.u_vlCol, A.vl); gl.uniform1i(P.u.u_samples, cfg.vl);
@@ -1572,6 +1620,7 @@ class ShaderPack {
       const t = this.target('clouds', hw, hh, 'hdr');
       this.pass(this.pCloud, t, (bind, P) => {
         bind('u_depth', depth); bind('u_cloudNoise', this.cloudNoiseTex());
+        gl.uniformMatrix4fv(P.u.u_invVP, false, this.invVPU); // half-res rays through pixel centres, not the TAA sub-pixel offset
         this.setSky(P);
         gl.uniform4fv(P.u.u_cloud, this.cloud);
         gl.uniform3fv(P.u.u_cAmb, A.cAmb); gl.uniform3fv(P.u.u_cLight, A.cLight);
@@ -1616,9 +1665,10 @@ class ShaderPack {
     if (this.taa) {
       const cur = this.target('hist' + this.histI, W, H, 'ldr'), prev = this.target('hist' + (1 - this.histI), W, H, 'ldr');
       this.pass(this.pTAA, cur, (bind, P) => {
-        bind('u_cur', ldr.tex); bind('u_hist', prev.tex); bind('u_depth', depth);
+        bind('u_cur', ldr.tex); bind('u_hist', prev.tex); bind('u_depth', depth); bind('u_cloudTex', clouds || this.blackTex());
         gl.uniformMatrix4fv(P.u.u_invVPU, false, this.invVPU); gl.uniformMatrix4fv(P.u.u_prevVP, false, this.prevVP);
         gl.uniform1f(P.u.u_reset, this.histOK ? 0 : 1);
+        gl.uniform1f(P.u.u_cloudY, this.cloud ? this.cloud[1] : 192); gl.uniform1i(P.u.u_cloudOn, this.cloudsOn ? 1 : 0);
       });
       this.histOK = true; this.histI = 1 - this.histI; out = cur;
     } else this.histOK = false;

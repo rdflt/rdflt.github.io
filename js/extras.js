@@ -83,7 +83,10 @@ const Minimap = {
     c.fillStyle = '#FFFFFF'; c.beginPath();
     c.moveTo(cx - Math.sin(a) * 4, cy - Math.cos(a) * 4); c.lineTo(cx + Math.cos(a) * 2.5 + Math.sin(a) * 2, cy - Math.sin(a) * 2.5 + Math.cos(a) * 2); c.lineTo(cx - Math.cos(a) * 2.5 + Math.sin(a) * 2, cy + Math.sin(a) * 2.5 + Math.cos(a) * 2); c.fill();
     Font.draw(c, '北', R.x + N / 2 - 4, R.y + 1, '#FFFFFF');
-    Font.draw(c, `${Math.floor(p.pos[0])}, ${Math.floor(p.pos[2])}`, R.x, R.y + N + 3, '#E0E0E0');
+    // 2.4.3: the coordinates lived in a line under the map - right on top of the chat key on a fresh phone.
+    // Draw them on a dark strip inside the bottom edge of the map itself.
+    c.fillStyle = 'rgba(0,0,0,0.62)'; c.fillRect(R.x, R.y + N - 10, N, 10);
+    Font.center(c, fitText(`${Math.floor(p.pos[0])}, ${Math.floor(p.pos[2])}`, N - 4), R.x + N / 2, R.y + N - 9, '#FFFFFF');
   },
 };
 
@@ -434,13 +437,15 @@ class ItemDexScreen extends FormScreen {
 // ---- the owner's quick switches in the room screen: keep inventory, day, clear weather, difficulty, PvP ----
 (() => {
   // (one row of the player list gives way to the switches)
-  RoomScreen.prototype.rows = function () { return Math.max(2, Math.floor((this.game.ui.h - 108 - 56 - (this.R && this.R.isOwner ? 22 : 0)) / 22)); };
+  // 2.4.3: the owner sees 4 players per page too (the quick switches start 4 px under the 4th row; a 4-player room
+  // no longer needs a second page just to manage the owner's friends)
+  RoomScreen.prototype.rows = function () { return Math.max(2, Math.floor((this.game.ui.h - 108 - 56) / 22)); };
   const lay = RoomScreen.prototype.layout;
   RoomScreen.prototype.layout = function () {
     lay.call(this);
     const R = this.R, g = this.game;
     if (!R || !R.isOwner) return;
-    const u = g.ui, cx = u.w / 2, y = u.h - 76, cmd = (c, msg) => { g.net.chat(c); this.say(msg); };
+    const u = g.ui, cx = u.w / 2, y = u.h - 74, cmd = (c, msg) => { g.net.chat(c); this.say(msg); };
     // (a game rule in all three dimensions: each has its own on the server - keep inventory was off in the Nether)
     const rule = (r, msg) => { for (const d of ['overworld', 'the_nether', 'the_end']) g.net.chat('/execute in minecraft:' + d + ' run gamerule ' + r); this.say(msg); };
     const S = this.quick || (this.quick = { keep: true, pvp: true, diff: 2 });

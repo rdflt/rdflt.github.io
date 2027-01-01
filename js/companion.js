@@ -206,13 +206,32 @@ class CompanionChatScreen extends MenuScreen {
   wheel(ui, dy) { ui.chatOff = clamp((ui.chatOff || 0) - Math.sign(dy) * 7, 0, Math.max(0, ui.chatRowCount() - 20)); }
   layout() {
     const u = this.game.ui, lw = Font.width('对' + Companion.name + '说：') + 6;
-    u.showInput(2 + lw, u.h - 14, u.w - 4 - lw, 12, '', (v) => { u.close(); v = v.trim(); if (v) Companion.say(this.game, v); }, { onEsc: () => u.close(), max: 200 });
+    const tb = navigator.maxTouchPoints > 0 || (typeof touchOn === 'function' && touchOn(this.game));
+    this.tb = tb;
+    const send = (v) => { u.close(); v = String(v || '').trim(); if (v) Companion.say(this.game, v); };
+    this.widgets = tb ? [{ x: u.w - 2 - 46, y: u.h - 26, w: 46, h: 22, label: '发送', onClick: () => send(u.input.value) }] : [];
+    if (typeof JingSurvival !== 'undefined' && JingSurvival.local(this.game)) {
+      this.partnerButton = { x: u.w-94, y: 6, w: 88, h: 20, label: '生存伙伴', onClick: () => JingSurvival.open(this.game) };
+      this.widgets.push(this.partnerButton);
+    }
+    // 2.4.3: touch gets a real 发送 button (and the keyboard's return key sends) - before, only tapping outside
+    // or pressing Enter sent anything
+    u.showInput(tb ? 2 + lw : 2 + lw, tb ? u.h - 22 : u.h - 14, u.w - 4 - lw - (tb ? 50 : 0), tb ? 14 : 12, '', send,
+      { onEsc: () => u.close(), max: 200, enter: 'send' });
   }
   draw(ui) {
     const c = ui.ctx, t = '对' + Companion.name + '说：';
-    c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 14, ui.w - 4, 12);
-    Font.draw(c, t, 4, ui.h - 12, '#7FE3FF');
-    if (Companion.busy) Font.draw(c, Companion.name + '正在想…', 4, ui.h - 26, '#AAAAAA');
+    if (this.tb) {
+      c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 26, ui.w - 4, 22);
+      Font.draw(c, t, 4, ui.h - 20, '#7FE3FF');
+      for (const w of this.widgets) ui.button(w);
+      if (Companion.busy) Font.draw(c, Companion.name + '正在想…', 4, ui.h - 40, '#AAAAAA');
+    } else {
+      if (this.partnerButton) ui.button(this.partnerButton);
+      c.fillStyle = 'rgba(0,0,0,0.5)'; c.fillRect(2, ui.h - 14, ui.w - 4, 12);
+      Font.draw(c, t, 4, ui.h - 12, '#7FE3FF');
+      if (Companion.busy) Font.draw(c, Companion.name + '正在想…', 4, ui.h - 26, '#AAAAAA');
+    }
   }
 }
 
@@ -226,7 +245,7 @@ class CompanionScreen extends FormScreen {
     const u = this.game.ui, cx = u.w / 2, g = this.game, st = Companion.status;
     this.fields = {}; this.widgets = [];
     const back = { x: cx - 100, y: u.h - 30, w: 200, h: 20, label: '完成', onClick: () => this.back() };
-    if (!Account.loggedIn) { this.widgets.push({ x: cx - 100, y: 70, w: 200, h: 24, gold: true, label: '登录', onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new CompanionScreen(g, this.parent)))) }, back); return; }
+    if (!Account.loggedIn) { this.widgets.push({ x: cx - 100, y: 70, w: 200, h: 24, gold: true, label: '登录', onClick: () => g.ui.open(new LoginScreen(g, () => g.ui.open(new CompanionScreen(g, this.parent)), null, () => g.ui.open(new CompanionScreen(g, this.parent)))) }, back); return; }
     if (!st) { this.widgets.push(back); return; }
     if (!Companion.unlocked) {
       // (both asked for: following the UP and 三连 on the game's video; each opens the app's own page)
@@ -539,7 +558,15 @@ const Jing = {
       return;
     }
     if (!this.mesh) this.build(r, this.img);
-    this.place(g, now, a);
+    const partner = typeof JingSurvival !== 'undefined' && JingSurvival.current(g);
+    if (partner) {
+      this.pos = partner.ipos(a); this.pos[1] += 0.19;
+      const cam = r.camPos, dx = cam[0]-this.pos[0], dz = cam[2]-this.pos[2];
+      this.tooClose = Math.hypot(dx, cam[1]-this.pos[1], dz) < 0.56;
+      if (this.tooClose || Math.hypot(dx,dz)>48) return;
+      this.yaw = Math.atan2(dx,dz);
+      this.world = null;
+    } else this.place(g, now, a);
     if (this.tooClose) return;
     const s = now / 1000, since = (now - this.pulse) / 1000;
     // a little hop when it speaks

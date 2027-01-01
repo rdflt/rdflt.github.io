@@ -12,7 +12,9 @@
   if (window.OpusStaticData) return;
   const APP = 'opusmc-player-data', VER = 1;
   const LS_KEEP = /^(mcjs|opus|opusmc-|mc-js)/;      // 属于本游戏 / 本补丁的 localStorage 键
-  const LS_SKIP = /^__mcjs_test$/;
+  // 2.4.6: only this game's keys belong in a player-data file. 登录令牌 / 一次性导航数据 are not settings or
+  // worlds: exporting them leaked the session token, and clearLS() used to log the player out on import.
+  const LS_SKIP = /^(__mcjs_test|mcjs-account|mcjs-nav)$/;
 
   // ---------- base64 工具（分块，避免大数组爆栈） ----------
   function b64(u8) {
@@ -80,7 +82,7 @@
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (!k || LS_SKIP.test(k)) continue;
+        if (!k || !LS_KEEP.test(k) || LS_SKIP.test(k)) continue; // (same-origin pages of other projects are not ours)
         o[k] = localStorage.getItem(k);
       }
     } catch (e) { }
@@ -185,7 +187,7 @@
       }
     }
     const data = {
-      app: APP, v: VER, exportedAt: new Date().toISOString(), game: 'OpusMC 2.4.0 静态托管版',
+      app: APP, v: VER, exportedAt: new Date().toISOString(), game: 'OpusMC 2.5.4 静态托管版',
       ua: navigator.userAgent.slice(0, 160),
       summary: { worlds, chunks, packs, lsKeys: Object.keys(ls).length, idb: !!idb.ok },
       ls, idb: idb.ok ? { stores: encStores } : null,
@@ -216,6 +218,9 @@
     clearLS();
     let nls = 0;
     for (const k of Object.keys(data.ls)) {
+      // (ignore unrelated keys and login/transient keys from old or hand-edited files: never clobber another
+      //  site on the same origin, and keep the current browser's login session intact)
+      if (!LS_KEEP.test(k) || LS_SKIP.test(k)) continue;
       try { localStorage.setItem(k, String(data.ls[k])); nls++; } catch (e) { }
     }
     let idbr = { ok: true, n: 0 };
@@ -225,9 +230,10 @@
 
   // ---------- 右下角悬浮面板 ----------
   const css = `
-#osdBtn{position:fixed;right:8px;bottom:8px;z-index:9998;background:rgba(28,28,34,.88);color:#ffd966;border:1px solid rgba(255,217,102,.55);
+#osdBtn{position:fixed;right:8px;bottom:34px;z-index:9998;background:rgba(28,28,34,.88);color:#ffd966;border:1px solid rgba(255,217,102,.55);
   border-radius:16px;padding:5px 11px;font:12px/1.3 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;cursor:pointer;
   box-shadow:0 2px 8px rgba(0,0,0,.45);user-select:none;-webkit-tap-highlight-color:transparent;opacity:.82}
+#osdBtn.osd-rot{right:auto;left:40px}
 #osdBtn:hover{opacity:1}
 #osdMask{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center}
 #osdMask.on{display:flex}
@@ -258,6 +264,22 @@
       <div id="osdStat"></div>
       <button id="osdClose">关闭</button></div>`;
     document.body.appendChild(btn); document.body.appendChild(mask);
+    // 2.4.2: never cover the touch HUD while actually playing; it stays one tap away as soon as a menu/pause is open.
+    let lastRot = null;
+    const syncBtn = () => {
+      try {
+        // 2.4.3: hidden during every play-state screen too (pause / chat / inventory / options...): the pill covered the
+        // bottom-right Send / Done keys there. It stays on the title and world-list pages (the main page), as documented.
+        const g = window.game, hide = !!(g && g.state === 'play');
+        if (hide && mask.classList.contains('on')) mask.classList.remove('on');
+        btn.style.display = hide ? 'none' : '';
+        // 2.4.2: a phone held upright has the stage turned 90°; keep the pill on the stage's bottom-right corner
+        const rot = !!(typeof Stage !== 'undefined' && Stage.rot);
+        if (rot !== lastRot) { lastRot = rot; btn.classList.toggle('osd-rot', rot); }
+      } catch (e) { }
+      requestAnimationFrame(syncBtn);
+    };
+    requestAnimationFrame(syncBtn);
     const stat = mask.querySelector('#osdStat');
     const say = (t, bad) => { stat.textContent = t || ''; stat.className = bad ? 'bad' : ''; };
     const ex = mask.querySelector('#osdEx'), im = mask.querySelector('#osdIm'), file = mask.querySelector('#osdFile');

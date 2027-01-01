@@ -265,7 +265,7 @@ Game.prototype.spawnY = function (cat, type, x, z, dark, near) {
     if (near == null && cat === 'monster' && !air(y)) { for (let k = 0; k < 12 && !air(y); k++) y++; }
     const below = w.getBlock(x, y - 1, z), bk = BLOCKS[below].key;
     // (leaves are not opaque: parrots and ocelots may still stand on them - vanilla LeavesBlock isValidSpawn)
-    if (!(SOLIDCUBE[below] || (type === 'parrot' || type === 'ocelot') && /_leaves$/.test(bk)) || !air(y) || !air(y + 1)) continue;
+    if (!(SOLIDCUBE[below] || (type === 'mooshroom' && bk === 'mycelium') || (type === 'parrot' || type === 'ocelot') && /_leaves$/.test(bk)) || !air(y) || !air(y + 1)) continue;
     if (bk === 'bedrock' || bk === 'barrier' || bk === 'magma_block' && !MOB_TYPES[type].fireproof) continue;
     const l = w.getLight(x, y, z), sky = l >> 4, blk = l & 15;
     if (cat === 'monster') {

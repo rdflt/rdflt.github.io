@@ -333,7 +333,7 @@ class TouchControls {
     if (!sc || g.state !== 'play' || !this.on()) return null;
     // (sc.touchClose: a screen of a mod's own with nothing to close it on a phone - 匠魂's books, 11-13)
     if (!(sc instanceof ContainerScreen || sc.isChat || sc.touchClose || (typeof CreditsScreen !== 'undefined' && sc instanceof CreditsScreen))) return null;
-    const { B } = this.metrics(), ts = Math.round(B * 0.9); // (larger than the top buttons: players could not find how to close the inventory)
+    const { B } = this.metrics(), ts = B; // 2.4.3: same full size as the action keys (was 90%, still hard to hit)
     return { x: this.ui.w - 4 - ts, y: 4, w: ts, h: ts };
   }
   closeScreen() {
@@ -356,27 +356,47 @@ class TouchControls {
     const mode = touchEffectiveMode(g), stick = touchModeStick(g), aimButtons = touchModeButtons(g);
     const L = { B, gp, x0: m, y0: H - m - 3 * B, mode, stick, aim: touchModeAim(g), buttons: aimButtons };
     const sq = (x, y, w, h) => ({ x: Math.round(W * x), y: Math.round(H * y), w: Math.round(W * w), h: Math.round(H * h) });
-    // right side, Bedrock's two columns: jump / sneak / interact on the outer row, sprint / attack inside them.
+    // 2.4.3: right side, Bedrock's two columns anchored to the bottom-right thumb corner (jump / sneak / interact on
+    // the outer row, sprint / attack inside them). They used to float at 14% / 34% / 54% of the height - high above
+    // the thumb, and the four keys below them were empty screen. The gap is 1.35 x B so a 25 px key leaves 34 px
+    // steps (about 47 px of finger target), with an 8 px margin from the bottom edge.
     const xo = Math.max(m, W - m - B), xi = Math.max(0, xo - B - gp);
-    const step = Math.round(B * 2.0);
-    const yj = Math.round(H * 0.14);
-    L.jump = { x: xo, y: yj, w: B, h: B };
-    L.sneak = { x: xo, y: yj + step, w: B, h: B };
+    const step = Math.max(B, Math.round(B * 1.35));
+    const yb = H - m - B;                       // bottom key row = jump
+    L.jump = { x: xo, y: yb, w: B, h: B };
+    L.sneak = { x: xo, y: yb - step, w: B, h: B };
     if (aimButtons) {
-      L.use = { x: xo, y: yj + 2 * step, w: B, h: B };
+      L.use = { x: xo, y: yb - 2 * step, w: B, h: B };
       L.attack = { x: xi, y: L.sneak.y + Math.round(step * 0.5), w: B, h: B };
     }
-    if (stick && st.touchSprintBtn !== false) L.sprint = { x: xi, y: L.jump.y + Math.round(step * 0.5), w: B, h: B };
-    // left: chat and quick chat (above the joystick / D-pad); the AI key sits below them (opusai_entry.js)
-    const lx = m, ly = Math.round(H * 0.17), lg = Math.max(1, gp);
+    // 2.4.3: the sprint key is also shown in the D-pad modes (before, the option said 显示 but only the joystick
+    // built the key - players in D-pad mode could not tap sprint at all)
+    if (st.touchSprintBtn !== false) {
+      // 2.4.3: in the aim mode the inner column carries both sprint and attack - stagger them (sprint between the
+      // interact / sneak rows, attack between the sneak / jump rows) instead of drawing both at the same spot
+      const sy = (aimButtons && L.attack) ? L.use.y + Math.round(step * 0.5) : L.jump.y - Math.round(step * 0.5);
+      L.sprint = { x: xi, y: sy, w: B, h: B };
+    }
+    // left: chat and quick chat (above the joystick / D-pad); the AI key sits below them (opusai_entry.js).
+    // 2.4.3: on a fresh phone the minimap (top-left, 64 x 64) sat right on the chat key and its coordinates were
+    // drawn across the key - drop the column below the minimap when it is on.
+    const lx = m, ly0 = Math.round(H * 0.17), lg = Math.max(1, gp);
+    let ly = ly0;
+    try {
+      if (typeof Minimap !== 'undefined' && Minimap.on && Minimap.on(g) && Minimap.rect) {
+        const mm = Minimap.rect(this.ui);
+        if (mm) ly = Math.max(ly, mm.y + mm.h + 12);
+      }
+    } catch (e) { }
     L.chat = { x: lx, y: ly, w: B, h: B };
     L.emote = { x: lx, y: ly + B + lg, w: B, h: B };
     // top: three keys - menu (pause), fold (view), report; square and centred like Bedrock's top bar
-    const tgap = Math.max(1, Math.round(B * 0.12));
+    // (2.4.3: 4 px down from the very edge so a thumb is not under the status bar)
+    const tgap = Math.max(1, Math.round(B * 0.12)), topY = 4;
     let tx = Math.round(W / 2 - (3 * B + 2 * tgap) / 2);
-    L.pause = { x: tx, y: 0, w: B, h: B }; tx += B + tgap;
-    L.view = { x: tx, y: 0, w: B, h: B }; tx += B + tgap;
-    L.report = { x: tx, y: 0, w: B, h: B };
+    L.pause = { x: tx, y: topY, w: B, h: B }; tx += B + tgap;
+    L.view = { x: tx, y: topY, w: B, h: B }; tx += B + tgap;
+    L.report = { x: tx, y: topY, w: B, h: B };
     L.f3 = null;
     // left movement: D-pad in the D-pad modes (3 x 3 with sneak in the centre, no diagonals); the joystick (mobile.js)
     // replaces it in the joystick modes
@@ -387,9 +407,11 @@ class TouchControls {
       if (!fly) L.cells.sneak = cell(1, 1);
     } else { L.dpad = null; L.cells = {}; L.x0 = L.y0 = -1e4; }
     if (g.mode !== 'spectator') {
-      const hx = Math.floor(W / 2 - 91), hy = H - 22;
+      // 2.4.3: the whole hotbar + backpack button sits 6 px higher (it touched the home bar / gesture line), and
+      // the backpack is a full 25 x 25 key with its own icon instead of a 20 px strip of three dots.
+      const hx = Math.floor(W / 2 - 91), hy = H - 22 - 6;
       L.hotbar = { x: hx, y: hy, w: 182, h: 22 };
-      L.inv = { x: hx + 184, y: hy, w: 20, h: 22 };
+      L.inv = { x: hx + 184, y: hy - 1, w: B, h: B };
     }
     L.chatLift = Math.max(0, m + 3 * B - 38);
     return (this.L = L);
@@ -400,14 +422,22 @@ class TouchControls {
     if (x < L.x0 - pad || y < L.y0 - pad || x >= L.x0 + 3 * B + pad || y >= L.y0 + 3 * B + pad) return null;
     const c = clamp(Math.floor((x - L.x0) / B), 0, 2), r = clamp(Math.floor((y - L.y0) / B), 0, 2);
     if (r < 0 || r > 2 || c < 0 || c > 2) return null;
+    // 2.4.2: the four empty corners move diagonally (Bedrock lets a thumb slide around the D-pad), so going around
+    // obstacles doesn't force players to zig-zag with two separate presses. The centre still toggles sneaking.
+    const corner = [[ 'ul', null, 'ur' ], [null, null, null], [ 'dl', null, 'dr' ]][r][c];
+    if (corner) return corner;
     const id = [[null, 'up', null], ['left', 'sneak', 'right'], [null, 'down', null]][r][c];
     if (!id) return null;
     if (id === 'sneak') return start && L.cells.sneak ? 'sneak' : null;
     return id;
   }
   setDir(c) {
-    const g = this.g, th = g.touchHeld, f = c === 'up', was = !!th.forward;
-    th.forward = f; th.back = c === 'down'; th.left = c === 'left'; th.right = c === 'right';
+    const g = this.g, th = g.touchHeld;
+    const f = c === 'up' || c === 'ul' || c === 'ur', was = !!th.forward;
+    th.forward = f;
+    th.back = c === 'down' || c === 'dl' || c === 'dr';
+    th.left = c === 'left' || c === 'ul' || c === 'dl';
+    th.right = c === 'right' || c === 'ur' || c === 'dr';
     if (f && !was) pressAction(g, 'forward'); // double tap forward sprints, like the keyboard
     if (!f && was) { releaseAction(g, 'forward'); th.sprint = false; }
   }
@@ -461,7 +491,12 @@ class TouchControls {
     switch (s.kind) {
       case 'look':
         if (s.holding) g.mouseBtn[s.holdBtn] = false;
-        else if (!s.moved && !cancel && performance.now() - s.t0 < 350) this.click(g.targetEntity ? 0 : 2);
+        else if (!s.moved && !cancel && performance.now() - s.t0 < 350) {
+          // no-crosshair modes: tap on an entity interacts when it can (boat / villager / frame / mount ...),
+          // otherwise it is an attack, like right-click vs left-click on PC
+          if (g.targetEntity) { if (!(g.touchTapEntity && g.touchTapEntity())) this.click(0); }
+          else this.click(2);
+        }
         break;
       case 'attack': if (![...this.t.values()].some(o => o !== s && o.kind === 'attack')) g.mouseBtn[0] = false; break;
       case 'use': if (![...this.t.values()].some(o => o !== s && o.kind === 'use')) g.mouseBtn[2] = false; break;
@@ -639,7 +674,14 @@ class TouchControls {
       case 'view': case 'fold2': tri(Math.PI, 0.85); break;
       case 'close': line(-q * 0.7, -q * 0.7, q * 0.7, q * 0.7); line(q * 0.7, -q * 0.7, -q * 0.7, q * 0.7); break;
       case 'inv':
-        for (const dx of [-q * 0.62, 0, q * 0.62]) dot(dx, 0, q * 0.17);
+        // 2.4.3: a backpack silhouette (was three dots that read as "more options", not "open inventory"):
+        // body, narrow grab loop, flap line, two side pockets and the front clasp - not a wide padlock-like arc
+        box(-q * 0.66, -q * 0.14, q * 1.32, q * 1.0, q * 0.18);
+        c.beginPath(); c.arc(0, -q * 0.14, q * 0.24, Math.PI, Math.PI * 2); c.stroke();
+        line(-q * 0.66, q * 0.14, q * 0.66, q * 0.14);
+        c.fillRect(-q * 0.66, q * 0.38, q * 0.18, q * 0.34);
+        c.fillRect(q * 0.48, q * 0.38, q * 0.18, q * 0.34);
+        dot(0, q * 0.14, q * 0.11);
         break;
       case 'emote':
         dot(-q * 0.36, -q * 0.32, q * 0.34); c.fillRect(-q * 0.9, q * 0.12, q * 1.08, q * 0.72);
@@ -721,10 +763,7 @@ class TouchControls {
     this.btn(c, L.report, 'report', active.has('report'));
     this.btn(c, L.chat, 'chat', active.has('chat'));
     this.btn(c, L.emote, 'emote', active.has('emote'));
-    if (L.inv) {
-      const r = L.inv;
-      this.btn(c, { x: r.x, y: r.y + 1, w: r.w, h: r.h - 2 }, 'inv', active.has('inv'));
-    }
+    if (L.inv) this.btn(c, L.inv, 'inv', active.has('inv'));
     c.restore();
     // holding a hotbar slot: a bar fills up until the stack is dropped
     for (const s of this.t.values()) if (s.kind === 'hotbar' && !s.dropped && p.inv.held) {

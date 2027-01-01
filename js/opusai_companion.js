@@ -1160,7 +1160,10 @@
         return say(g, text, echo, quiet);
       });
     }
-    Companion.say = function (g, text, echo, quiet) { return sayWithServer(g, text, echo, quiet); };
+    Companion.say = function (g, text, echo, quiet) {
+      if (!quiet && typeof JingSurvival !== 'undefined' && JingSurvival.command(g,text)) return Promise.resolve();
+      return sayWithServer(g, text, echo, quiet);
+    };
     Companion.event = function () { return Promise.resolve(); };
     Companion.remember = function () { return Promise.resolve(); };
     // 「回复玩家发送的每条消息」（原版叫「快速模式」）：玩家在聊天框里说的每一句话都交给鲸鲸回答。
@@ -1188,11 +1191,14 @@
           if (/^和.*聊天$/.test(l)) return false;
           return true;
         });
+        var localPartner = typeof JingSurvival !== 'undefined' && JingSurvival.local(this.game);
+        if (localPartner) this.widgets.push({ x: cx - 49, y: u.h - 56, w: 98, h: 20, gold: true,
+          label: '生存伙伴', onClick: function () { JingSurvival.open(self.game, self); } });
         this.widgets.push(
-          { x: cx - 150, y: u.h - 56, w: 148, h: 20, label: '撤销鲸鲸改动',
+          { x: cx - 150, y: u.h - 56, w: localPartner ? 98 : 148, h: 20, label: '撤销鲸鲸改动',
             tip: ['撤销鲸鲸上一次用命令改动的方块', '（/fill /clone /setblock；自动拆分的大 fill 一次就能撤销）'],
             onClick: function () { this.undoAi(); }.bind(this) },
-          { x: cx + 2, y: u.h - 56, w: 148, h: 20, label: '对话记录…',
+          { x: cx + (localPartner ? 52 : 2), y: u.h - 56, w: localPartner ? 98 : 148, h: 20, label: '对话记录…',
             tip: ['查看最近的对话，可导出为文本或清空'],
             onClick: function () { this.openAiHistory(); }.bind(this) },
           { x: cx - 150, y: u.h - 30, w: 148, h: 20, gold: true, label: fitText('和' + Companion.name + '聊天', 140),

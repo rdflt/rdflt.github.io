@@ -126,7 +126,9 @@
     base() { return srvBase(); }
     svOn() { const sv = window.Survival && Survival.info; return !!(sv && sv.enabled); }
     listTop() { return this.svOn() ? 134 : 84; }
-    rows() { return this.svOn() ? Math.max(1, Math.floor((this.game.ui.h - 30 - this.listTop()) / 24)) : Math.max(2, Math.floor((this.game.ui.h - 86 - 58) / 24)); }
+    // 2.4.3: the list stops at the top of the bottom button row (h - 52). Before, with the survival server enabled
+    // it tried 4 rows - the 4th row (y 206..226) sat under 创建房间 / 刷新列表 (y 208..228) and could not be clicked.
+    rows() { return Math.max(1, Math.floor((this.game.ui.h - 52 - this.listTop() - 2) / 24)); }
     async load(silent) {
       if (this.loading) return;
       const base = this.base();
@@ -158,22 +160,25 @@
       this.addField('code', cx + 4, 42, 98, '邀请码', 8, codeOnly);
       const pages = Math.max(1, Math.ceil(list.length / n));
       this.page = clamp(this.page, 0, pages - 1);
+      this._pages = pages;
       this.widgets = [
-        { x: cx + 106, y: 42, w: 46, h: 20, label: '加入', tip: ['输入朋友给你的邀请码，加入他的房间'], onClick: () => this.submit() },
-        { x: cx + 106, y: 66, w: 22, h: 14, label: '<', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } },
-        { x: cx + 130, y: 66, w: 22, h: 14, label: '>', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } },
+        { x: cx + 106, y: 42, w: 50, h: 20, label: '加入', tip: ['输入朋友给你的邀请码，加入他的房间'], onClick: () => this.submit() },
+        // 2.4.3: pagination moved from beside the room (22 x 14 squeezed by the first row) to the free right end
+        // of the bottom row, 24 x 20; the page number is in the 公开房间 header.
+        { x: cx + 106, y: u.h - 28, w: 24, h: 20, label: '<', enabled: this.page > 0, onClick: () => { this.page--; this.layout(); } },
+        { x: cx + 132, y: u.h - 28, w: 24, h: 20, label: '>', enabled: this.page < pages - 1, onClick: () => { this.page++; this.layout(); } },
       ];
       const sv = this.svOn() ? Survival.info : null;
       if (sv) {
-        this.widgets.push({ x: cx + 56, y: 84, w: 46, h: 20, label: '管理员', tip: ['输入管理员密码解锁：踢出玩家、拉黑玩家 / 设备 / IP、使用指令与鲸鲸指令'],
+        this.widgets.push({ x: cx + 54, y: 83, w: 50, h: 22, label: '管理员', tip: ['输入管理员密码解锁：踢出玩家、拉黑玩家 / 设备 / IP、使用指令与鲸鲸指令'],
           onClick: () => { this.game.ui.hideInput(); this.game.ui.open(new Survival.adminScreen(this.game, this)); } });
-        this.widgets.push({ x: cx + 106, y: 84, w: 46, h: 20, gold: true, label: () => (sv.hosted ? '进入' : '上线中'), enabled: !!sv.hosted,
+        this.widgets.push({ x: cx + 106, y: 83, w: 50, h: 22, gold: true, label: () => (sv.hosted ? '进入' : '上线中'), enabled: !!sv.hosted,
           tip: ['官方常驻生存服（24 小时在线）', '默认世界 · 普通难度 · 禁止指令', '第一次进入会传送到 10 万格以内的随机坐标（高度 128），并得到 30 秒缓降'].concat(sv.hosted ? [] : ['房主正在上线，请稍后点「刷新列表」']),
           onClick: () => { this.game.ui.hideInput(); Survival.enter(this.game, this); } });
       }
       list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
         const full = (+r.players || 0) >= (+r.max || 4);
-        this.widgets.push({ x: cx + 106, y: this.listTop() + i * 24, w: 46, h: 20, label: full ? '已满' : '进入', enabled: !full,
+        this.widgets.push({ x: cx + 106, y: this.listTop() + i * 24, w: 50, h: 20, label: full ? '已满' : '进入', enabled: !full,
           tip: [String(r.name || r.title || '房间'), `房主 ${r.host || r.owner || '?'}，${(+r.players || 0)}/${(+r.max || 4)} 人，${GM_CN[r.mode || r.gamemode] || ''}`].concat(full ? ['房间满了，等里面的人出来再进'] : []),
           onClick: () => this.enter(r.code) });
       });
@@ -229,7 +234,6 @@
         Font.center(c, fitText('点下面的「服务器设置」连接服务器，就能查看公开房间、创建或加入房间', ui.w - 16), cx, 128, '#A0A0A0');
         Font.center(c, fitText('不连服务器也可以点「局域网联机」和同一 Wi‑Fi 的朋友直连', ui.w - 16), cx, 144, '#A0A0A0');
       } else {
-        Font.draw(c, '公开房间' + (list.length ? `（${list.length}）` : ''), cx - 152, 69, '#FFFFFF');
         if (!this.list) Font.center(c, this.err ? this.err : '正在读取公开房间…', cx, 112, this.err ? '#FF6060' : '#A0A0A0');
         else if (!list.length) {
           const ey = this.listTop() + 20;
@@ -247,6 +251,9 @@
           Font.draw(c, fitText('默认世界 · 普通难度 · 禁止指令 · 24 小时在线', 298), cx - 148, y0 + 27, '#D0D0D0');
           Font.draw(c, fitText('首次进入随机传送 ±10 万格 · 高度 128 · 30 秒缓降', 298), cx - 148, y0 + 37, '#A0A0A0');
         }
+        const pgTxt = (this._pages > 1) ? ' · 第 ' + (this.page + 1) + '/' + this._pages + ' 页' : '';
+        const hTxt = fitText('公开房间' + (list.length ? '（' + list.length + '）' : '') + pgTxt, 180);
+        Font.draw(c, hTxt, cx - 152, 69, '#FFFFFF');
         list.slice(this.page * n, this.page * n + n).forEach((r, i) => {
           const y = this.listTop() + i * 24;
           c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(cx - 152, y, 254, 20);
@@ -254,9 +261,16 @@
           const st = `${(+r.players || 0)}/${(+r.max || 4)} 人 · ${GM_CN[r.mode || r.gamemode] || '生存'} · ${ageText(r.started || r.created)}`;
           Font.draw(c, fitText(`房主 ${r.host || r.owner || '?'} · ${st}`, 248), cx - 149, y + 11, '#90C890');
         });
-        Font.draw(c, fitText('服务器 ' + base.replace(/^https?:\/\//, ''), 140), cx - 40, 69, '#808080');
+        // 2.4.3: right-aligned server address after the (wider) room header - it used to collide with '第 1/2 页'
+        const sTxt = fitText('服务器 ' + base.replace(/^https?:\/\//, ''), Math.max(60, Math.min(170, ui.w - 8 - (cx - 152 + Font.width(hTxt) + 10))));
+        Font.draw(c, sTxt, ui.w - 8 - Font.width(sTxt), 69, '#808080');
       }
-      if (this.note) Font.center(c, fitText(this.note, ui.w - 12), cx, ui.h - 62, this.noteColor);
+      // 2.4.3: a short banner near the top (the old h-62 line sat on the last room row now that the list uses 5 rows)
+      if (this.note) {
+        const t = fitText(this.note, ui.w - 16), tw = Font.width(t) + 8;
+        c.fillStyle = 'rgba(0,0,0,0.72)'; c.fillRect(Math.round(cx - tw / 2), 62, tw, 12);
+        Font.center(c, t, cx, 64, this.noteColor);
+      }
     }
   }
   window.ServerLobbyScreen = ServerLobbyScreen;

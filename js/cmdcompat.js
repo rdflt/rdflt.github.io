@@ -1072,7 +1072,7 @@
   });
   def('clearspawnpoint', '/clearspawnpoint [<目标>]', '清除重生点', [{ name: '目标', type: 'targets', optional: true }], function (ctx, a) {
     const g = this, ts = a[0] !== undefined ? needP(targets(ctx, a[0]), a, 0) : [g.player];
-    for (const e of ts) { e.spawn = null; e.bedSpawn = false; }
+    for (const e of ts) { e.spawn = null; e.bedSpawn = false; e.spawnDim = null; }
     ctx.say('已清除 ' + (ts.length === 1 ? nameOf(g, ts[0]) : ts.length + ' 个玩家') + ' 的重生点');
   });
 
