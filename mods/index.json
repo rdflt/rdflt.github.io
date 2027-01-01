@@ -1,5 +1,6 @@
 {
  "mods": [
+  {"id": "cloudsea", "name": "云海之境", "en": "Cloud Sea", "brief": "跨越浮岛，挑战云殿守卫", "author": "OpusMC", "license": "自制", "version": "1.0.0", "desc": "主世界竖立外宽4高5的完整萤石框，对框内底部倒水。踩中心萤石返回。", "files": ["data.js", "code.js"], "size": 115},
   {
    "id": "tconstruct",
    "name": "匠魂",

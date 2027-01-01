@@ -358,7 +358,7 @@ class Game {
       p.inv.normalize();
       for (const [k, a, t, amb] of d.effects || []) p.addEffect(k, a, t, amb);
       p.absorption = d.absorption || 0; p.bedSpawn = !!d.bedSpawn; p.spawnYaw = d.spawnYaw;
-      p.spawnDim = p.bedSpawn ? null : (d.spawnDim === 'nether' || d.spawnDim === 'end' ? d.spawnDim : null);
+      p.spawnDim = p.bedSpawn ? null : (d.spawnDim === 'nether' || d.spawnDim === 'end' || d.spawnDim === 'sky' ? d.spawnDim : null);
       p.air = 300;
       // saved dead (left from the death screen, the page closed): dead again, with the death screen (vanilla) - it
       // came back alive with no health, a hardcore player too: "极限模式死后退出重进能复活"
@@ -1848,6 +1848,7 @@ class Game {
     if (k === 'dragon_egg') this.grant('next_gen');
   }
   onMobKilled(m, src) {
+    if (m.cloudGuard && this.dim==='sky') CloudSea.reward(this,m);
     if (src && (src.attacker === this.player || src.player)) {
       const xp = m.T.hostile ? 5 : 1 + ((Math.random() * 3) | 0);
       if (m.T.hostile) this.grant('kill');
@@ -1877,7 +1878,7 @@ class Game {
     const ok = (v) => Array.isArray(v) && v.length >= 3 && Number.isFinite(+v[0]) && Number.isFinite(+v[1]) && Number.isFinite(+v[2]);
     const world = ok(m.worldSpawn) ? m.worldSpawn : (ok(m.spawn) ? m.spawn : null);
     if (p.bedSpawn && ok(p.spawn)) return { dim: 'overworld', pos: [...p.spawn] };
-    if (ok(p.spawn)) return { dim: (p.spawnDim === 'nether' || p.spawnDim === 'end') ? p.spawnDim : 'overworld', pos: [...p.spawn] };
+    if (ok(p.spawn)) return { dim: (p.spawnDim === 'nether' || p.spawnDim === 'end' || p.spawnDim === 'sky') ? p.spawnDim : 'overworld', pos: [...p.spawn] };
     if (world) return { dim: 'overworld', pos: [...world] };
     return { dim: 'overworld', pos: [Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2])] };
   }
@@ -2724,6 +2725,10 @@ class Game {
     // a water bucket fills a block that can hold water: the one clicked, else the one in front of it
     // (BucketItem.emptyContents with a LiquidBlockContainer)
     if (placeId === WATER && this.dim !== 'nether') {
+      if (CloudSea.enter(this,x+D[0],y+D[1],z+D[2])) {
+        if(this.mode!=='creative') p.inv.slots[p.inv.sel]=makeStack('bucket');
+        return;
+      }
       for (const [qx, qy, qz] of [[x, y, z], [x + D[0], y + D[1], z + D[2]]]) {
         if (!canWaterlog(w.getBlock(qx, qy, qz), w.getMeta(qx, qy, qz)) || w.isWaterlogged(qx, qy, qz)) continue;
         w.setWaterlogged(qx, qy, qz, true);

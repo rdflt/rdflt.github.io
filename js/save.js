@@ -186,10 +186,10 @@ const DB = {
   async deleteWorld(id) {
     if (this.backend === 'idb') {
       await this.tx('worlds', 'readwrite', s => s.delete(id));
-      for (const sid of [id, id + '~nether', id + '~end']) await this.tx('chunks', 'readwrite', s => s.delete(IDBKeyRange.bound(sid + ':', sid + ':￿')));
+      for (const sid of [id, id + '~nether', id + '~end', id + '~sky']) await this.tx('chunks', 'readwrite', s => s.delete(IDBKeyRange.bound(sid + ':', sid + ':￿')));
     } else if (this.backend === 'local') {
       localStorage.removeItem('mcjs:w:' + id);
-      for (const sid of [id, id + '~nether', id + '~end']) for (const k of LS.keys('mcjs:c:' + sid + ':')) localStorage.removeItem(k);
+      for (const sid of [id, id + '~nether', id + '~end', id + '~sky']) for (const k of LS.keys('mcjs:c:' + sid + ':')) localStorage.removeItem(k);
     } else {
       this.mem.worlds.delete(id);
       for (const k of [...this.mem.chunks.keys()]) if (k.startsWith(id + ':') || k.startsWith(id + '~')) this.mem.chunks.delete(k);

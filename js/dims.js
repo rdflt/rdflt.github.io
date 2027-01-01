@@ -3,7 +3,7 @@
 // Dimensions (Overworld / Nether / End), portals, fire, spawners, the dragon
 // fight and the ending.
 // ---------------------------------------------------------------------------
-const DIM_CN = { overworld: '主世界', nether: '下界', end: '末地' };
+const DIM_CN = { overworld: '主世界', nether: '下界', sky: '云海之境', end: '末地' };
 Object.assign(ADVANCEMENTS, {
   nether: ['我们需要更深入', 'obsidian'], fortress: ['阴森的要塞', 'nether_bricks'], blaze_rod: ['与火共舞', 'blaze_rod'],
   return_sender: ['见鬼去吧', 'fire_charge'], eye_spy: ['隔墙有眼', 'ender_eye'], the_end: ['结束了？', 'end_stone'],
@@ -73,7 +73,7 @@ Game.prototype.stashDim = function () {
 Game.prototype.changeDimension = async function (target, pos, place) {
   if (this.state !== 'play') return;
   this.state = 'switching';
-  const ls = new LoadingScreen(this, target === 'nether' ? '正在进入下界…' : target === 'end' ? '正在进入末地…' : '正在返回主世界…');
+  const ls = new LoadingScreen(this, target === 'sky' ? '正在进入云海之境…' : target === 'nether' ? '正在进入下界…' : target === 'end' ? '正在进入末地…' : '正在返回主世界…');
   ls.keepPointer = true;
   this.ui.open(ls);
   this.stashDim();
@@ -117,7 +117,7 @@ Game.prototype.collectDimSave = function () {
 // the entities a save keeps, and the record each is saved as (restoreMob reads it back)
 Game.prototype.isSavedEntity = function (e) { return (e instanceof Mob && e.persistent) || e instanceof EnderDragon || e instanceof EndCrystal || e.isVehicle || e.keepSaved; };
 Game.prototype.mobRecord = function (e) {
-  return { type: e.type, pos: [...e.pos], yaw: e.yaw, health: e.health, sheared: e.sheared, wool: e.woolColor, baby: e.baby ? e.growT : 0, size: typeof e.size === 'number' ? e.size : undefined, x: e.saveData ? e.saveData() : undefined, ride: e.vehicleRef && !e.remote ? 1 : undefined, np: e instanceof Mob && !e.persistent ? 1 : undefined, ts: e.tsKey, dt: e.deathTime > 0 ? e.deathTime : undefined };
+  return { cloudGuard:e.cloudGuard, type: e.type, pos: [...e.pos], yaw: e.yaw, health: e.health, sheared: e.sheared, wool: e.woolColor, baby: e.baby ? e.growT : 0, size: typeof e.size === 'number' ? e.size : undefined, x: e.saveData ? e.saveData() : undefined, ride: e.vehicleRef && !e.remote ? 1 : undefined, np: e instanceof Mob && !e.persistent ? 1 : undefined, ts: e.tsKey, dt: e.deathTime > 0 ? e.deathTime : undefined };
 };
 // Chunks that unload take their entities with them, like vanilla's: the saved kinds go back to the pending
 // list (restored when the chunk loads again, and saved from there), mobs that may despawn are dropped (they
@@ -141,6 +141,7 @@ Game.prototype.parkEntities = function (gone) {
 
 Game.prototype.restoreMob = function (m) {
   const e = createMob(this, m.type, m.pos[0], m.pos[1], m.pos[2]);
+  if(m.cloudGuard) CloudSea.guard(e);
   e.yaw = m.yaw || 0;
   if (m.health != null && e.health != null) e.health = m.health;
   if (e instanceof Mob) {
@@ -162,6 +163,7 @@ Game.prototype.restoreMob = function (m) {
 
 // ---- environment per dimension ----------------------------------------------------------------
 Game.prototype.dimEnv = function (env) {
+  if(this.dim==='sky') return Object.assign(env,{sky:'overworld',rain:0,ambient:[.36,.42,.52],skyColor:[.34,.66,.98],fogColor:[.82,.85,1]});
   if (this.dim === 'nether') {
     // vanilla nether wastes fog #330808; the nether is "foggy": 5% .. 50% of the view distance.
     // Gen-2 Nethers take the fog colour of the surrounding biomes (blended over nearby quarts like vanilla)
@@ -237,6 +239,7 @@ Game.prototype.portalValid = function (x, y, z) {
 };
 // player standing in portal blocks
 Game.prototype.tickPortals = function () {
+  if(this.dim==='sky') return CloudSea.tick(this);
   const p = this.player, w = this.world, b = p.box();
   if (this.dim==='end' && this.worldMeta && this.tickCount%20===0) this.endGates();
   if (!p.portalT) p.portalT = 0;
@@ -500,6 +503,7 @@ Game.prototype.tickSpawners = function () {
 
 // ---- per-dimension mob spawning ------------------------------------------------------------------
 Game.prototype.spawnMobsDim = function () {
+  if(this.dim==='sky') return;
   const p = this.player, w = this.world;
   if (this.difficulty === 0) return;
   if (this.dim === 'nether' && w.gen2 && this.spawnNetherV) return this.spawnNetherV();

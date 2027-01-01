@@ -187,7 +187,7 @@
       }
     }
     const data = {
-      app: APP, v: VER, exportedAt: new Date().toISOString(), game: 'OpusMC 2.5.4 静态托管版',
+      app: APP, v: VER, exportedAt: new Date().toISOString(), game: 'OpusMC 2.5.5 静态托管版',
       ua: navigator.userAgent.slice(0, 160),
       summary: { worlds, chunks, packs, lsKeys: Object.keys(ls).length, idb: !!idb.ok },
       ls, idb: idb.ok ? { stores: encStores } : null,

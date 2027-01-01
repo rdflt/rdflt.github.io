@@ -348,7 +348,7 @@ class StructBuilder {
 class World {
   constructor(seed, dim = 'overworld') {
     this.seed = seed | 0;
-    this.dim = dim; this.hasSky = dim === 'overworld';
+    this.dim = dim; this.hasSky = dim === 'overworld' || dim === 'sky';
     this.structCache = new Map();
     this.nNether = new Noise(seed + 101); this.nNether2 = new Noise(seed + 102); this.nEnd = new Noise(seed + 201);
     if (dim === 'end') this.initEnd();
@@ -375,7 +375,7 @@ class World {
   // ---- access -------------------------------------------------------------
   getChunk(cx, cz) { return this.chunks.get(ckey(cx, cz)); }
   getBlock(x, y, z) {
-    if (y < 0) return this.dim === 'end' ? 0 : 6; if (y >= HEIGHT) return 0;
+    if (y < 0) return this.dim === 'end' || this.dim === 'sky' ? 0 : 6; if (y >= HEIGHT) return 0;
     const c = this.chunks.get(ckey(x >> 4, z >> 4));
     return c ? c.getB((y << 8) | ((z & 15) << 4) | (x & 15)) : 0;
   }
@@ -551,7 +551,8 @@ class World {
   }
   generate(cx, cz) {
     let ch;
-    if (this.dim === 'nether') ch = this.generateNether(cx, cz);
+    if (this.dim === 'sky') ch = CloudSea.generate(this,cx,cz);
+    else if (this.dim === 'nether') ch = this.generateNether(cx, cz);
     else if (this.dim === 'end') ch = this.generateEnd(cx, cz);
     else if (this.flat) ch = this.generateFlat(cx, cz);
     else ch = this.generateOverworld(cx, cz);

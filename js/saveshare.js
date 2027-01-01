@@ -19,7 +19,7 @@ const SaveShare = (() => {
   const MAGIC = 'OPUSMC-SAVE';
   const okMagic = (m) => m === MAGIC;
   const okHead = (b) => b[0] === HEAD[0] && b[1] === HEAD[1] && b[2] === HEAD[2] && b[3] === HEAD[3];
-  const DIMS = [['overworld', ''], ['nether', '~nether'], ['end', '~end']];
+  const DIMS = [['overworld', ''], ['nether', '~nether'], ['end', '~end'], ['sky', '~sky']];
 
   // ---- base64 <-> 数组 ----
   function toB64(arr) {
