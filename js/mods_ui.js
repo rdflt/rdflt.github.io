@@ -965,7 +965,10 @@ const modsOfWorld = (w) => (w && Array.isArray(w.mods) ? worldMods(w.mods) : wor
   // opening one: its mods downloaded (else the mods' screen), the page loaded with them (else loaded again for it)
   const lw = Game.prototype.loadWorld;
   Game.prototype.loadWorld = async function (id) {
-    const meta = await DB.getWorld(id), want = modsOfWorld(meta);
+    let meta;
+    try { meta = await DB.getWorld(id); }
+    catch (e) { return this.worldReadFailed(id, e); }
+    const want = modsOfWorld(meta);
     // (the list only names the mods: not waited for without any, nor more than 3 s - on a stalled connection the click
     // seemed to do nothing, 11-10)
     if (want.length) try { await Promise.race([Mods.loadIndex(), new Promise((r) => setTimeout(r, 3000))]); } catch (e) { }

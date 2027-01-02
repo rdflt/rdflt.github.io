@@ -389,6 +389,7 @@ RS.comparatorOut = function (g, x, y, z, id, m) {
 // what a comparator reads from a block (containers: how full; others by their state); null: nothing to read
 RS.analog = function (g, x, y, z) {
   const w = g.world, id = w.getBlock(x, y, z), k = rsk(id), m = w.getMeta(x, y, z);
+  if (k === 'composter') return +prop(id, m, 'level') || 0;
   // (minecarts only through a detector rail they are on: DetectorRailBlock.getAnalogOutputSignal)
   const c = RS.container(g, x, y, z, k === 'detector_rail' && prop(id, m, 'powered') === 'true');
   if (c) {
@@ -398,7 +399,6 @@ RS.analog = function (g, x, y, z) {
   }
   if (k === 'cake') return (7 - (+prop(id, m, 'bites') || 0)) * 2;
   if (/copper_bulb$/.test(k)) return prop(id, m, 'lit') === 'true' ? 15 : 0; // (it read nothing)
-  if (k === 'composter') return +prop(id, m, 'level') || 0;
   if (/cauldron$/.test(k)) return k === 'water_cauldron' || k === 'powder_snow_cauldron' ? +prop(id, m, 'level') || 0 : k === 'lava_cauldron' ? 3 : 0;
   if (k === 'end_portal_frame') return prop(id, m, 'eye') === 'true' ? 15 : 0;
   if (k === 'respawn_anchor') return Math.floor((+prop(id, m, 'charges') || 0) * 15 / 4);
@@ -412,6 +412,7 @@ RS.analog = function (g, x, y, z) {
 RS.container = function (g, x, y, z, vehicles = true) {
   const w = g.world, id = w.getBlock(x, y, z), b = BLOCKS[id]; if (!b) return vehicles ? RS.vehicleContainer(g, x, y, z) : null;
   const k = b.key, key = rsKey(x, y, z);
+  if (k === 'composter') return Compost.container(g,x,y,z);
   if (b.chestLike || k === 'barrel') {
     if (k === 'ender_chest') return null;
     const bes = [g.getBlockEntity(x, y, z, 'chest')];
@@ -1158,6 +1159,9 @@ Game.prototype.placeState = function (b, t, hdir) {
 };
 // chunks coming in: their components settle (dust power is saved; the rest checks itself)
 RS.settleChunk = function (g, ch) {
+  ch.findAll([BID.composter], i => {
+    if (ch.getM(i)===7) g.world.schedule(ch.cx*16+(i&15),i>>8,ch.cz*16+((i>>4)&15),20);
+  });
   const ids = [...RS_IDS].filter(id => { const k = rsk(id); return /^(redstone_torch|redstone_wall_torch|repeater|comparator|observer|redstone_lamp|piston|sticky_piston|hopper)$/.test(k); });
   ch.findAll(ids, (i) => RS.enqueue(ch.cx * 16 + (i & 15), i >> 8, ch.cz * 16 + ((i >> 4) & 15)));
 };

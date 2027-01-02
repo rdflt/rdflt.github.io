@@ -32,7 +32,14 @@ function drawVArmor(g, r, e, md, m, lt, env, overlay) {
   const base = e.layerKey().split('#')[0];
   ['helmet', 'chestplate', 'leggings', 'boots'].forEach((slot, i) => {
     const st = e.armorItems[i]; if (!st) return;
-    const a = ITEMS[st.id].armor, mat = a && a.mat; if (!mat || mat === 'elytra') return;
+    const a = ITEMS[st.id]?.armor, mat = a && a.mat;
+    if (mat === 'elytra' && i===1) {
+      const wings=M4.copy(m);
+      if(base==='armor_stand_small' || e.baby) M4.scale(wings,.5,.5,.5);
+      g.drawWings(e,wings,lt,env,overlay);
+      return;
+    }
+    if (!mat) return;
     const am = EM.get(r, base + '#' + slot); if (!am) return;
     EM.reset(am); EM.copy(md, am);
     // (a baby model's armour layers take the 64x64 baby textures in every slot, like vanilla HUMANOID_BABY)

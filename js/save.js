@@ -101,12 +101,14 @@ const DB = {
   // errors a fresh connection gets past: closed or closing (InvalidStateError; WebKit "Connection to Indexed
   // Database server lost" and "Database deleted by request of the user" are UnknownErrors), a store missing
   // (NotFoundError - the reopen repairs it), a transaction aborted under it
-  stale(e) { return !!e && (/^(InvalidStateError|NotFoundError|UnknownError|AbortError)$/.test(e.name) || /clos(ing|ed)|lost|deleted/i.test(e.message || '')); },
+  timedOut(e) { return !!e && (e.name === 'TimeoutError' || /transaction timed out due to inactivity/i.test(e.message || '')); },
+  stale(e) { return !!e && (this.timedOut(e) || /^(InvalidStateError|NotFoundError|UnknownError|AbortError)$/.test(e.name) || /clos(ing|ed)|lost|deleted/i.test(e.message || '')); },
   // what the player reads after "保存失败: " (the browser's words are English; telemetry: QuotaExceededError on 6 devices)
   nice(e) {
     if (e && (e.name === 'QuotaExceededError' || e.code === 22 || /quota/i.test(e.message || ''))) {
       const q = new Error('存储空间不够了：删掉不玩的世界，或清理设备的存储空间 (QuotaExceededError)'); q.name = 'QuotaExceededError'; return q;
     }
+    if (this.timedOut(e)) return new DOMException('存档事务超时，请保持游戏在前台并重试', 'TimeoutError');
     return e;
   },
   // (again on a fresh connection when this one turned out closed or broken; puts are the same the second time and a
@@ -123,10 +125,10 @@ const DB = {
     return new Promise((res, rej) => {
       // (writes: relaxed durability - done once the data is with the system, not after forcing it to disk: a save
       // costs phones less I/O and power; only a power cut right after it could lose that one save)
-      const t = mode === 'readwrite' ? db.transaction(store, mode, { durability: 'relaxed' }) : db.transaction(store, mode), s = t.objectStore(store);
+      const t = mode === 'readwrite' ? db.transaction(store, mode, { durability: 'relaxed' }) : db.transaction(store, mode), s = t.objectStore(Array.isArray(store) ? store[0] : store);
       let out, r;
       // (a throw half way - a record that can't be stored - must not leave the puts before it to commit)
-      try { r = fn(s); } catch (e) { try { t.abort(); } catch (e2) { } throw e; }
+      try { r = fn(s, t); } catch (e) { try { t.abort(); } catch (e2) { } throw e; }
       if (r && 'onsuccess' in r) r.onsuccess = () => { out = r.result; };
       t.oncomplete = () => res(out);
       // (a failed request's error reaches the transaction before the transaction has an error of its own:
@@ -136,22 +138,38 @@ const DB = {
       // an aborted transaction (the browser closed the database, out of space ...) fires neither of the two
       // above: without this its promise never settled and whatever waited on it (a chunk's saved data, the
       // save on leaving the world) waited for ever
-      t.onabort = () => rej(t.error || new Error('数据库事务被中止'));
+      t.onabort = () => rej(t.error || new DOMException('数据库事务被中止', 'AbortError'));
     });
   },
   async listWorlds() {
     let all;
     if (this.backend === 'idb') all = await this.tx('worlds', 'readonly', s => s.getAll());
     else if (this.backend === 'local') all = LS.keys('mcjs:w:').map(k => LS.get(k)).filter(Boolean);
-    else all = [...this.mem.worlds.values()];
+    else all = this.snapshot([...this.mem.worlds.values()]);
     return (all || []).sort((a, b) => b.lastPlayed - a.lastPlayed);
   },
   async getWorld(id) {
     if (this.backend === 'idb') return this.tx('worlds', 'readonly', s => s.get(id));
     if (this.backend === 'local') return LS.get('mcjs:w:' + id);
-    return this.mem.worlds.get(id);
+    return this.snapshot(this.mem.worlds.get(id));
   },
-  async putWorld(w) {
+  snapshot(w) {
+    if (typeof structuredClone === 'function') {
+      try { return structuredClone(w); }
+      catch (e) { if (e.name !== 'DataCloneError') throw e; }
+    }
+    return this.plain(w);
+  },
+  async putWorld(w, changes) {
+    if (changes) {
+      // Freeze live inventories, mobs and containers before any await.
+      // Chunk records are already immutable outputs of encodeChunk.
+      const meta = this.snapshot(w);
+      return this.replaceWorld(meta, [], function* () {
+        for (const [id, list] of changes) for (const [x, z, rec] of list)
+          yield [id + ':' + x + ':' + z, rec];
+      });
+    }
     // (a live object that got into the world's record - a mob, a canvas - made every save fail with a DataCloneError
     // after its chunks were written: blocks saved, the player's items and position not. It is written without them)
     if (this.backend === 'idb') {
@@ -163,7 +181,7 @@ const DB = {
       }
     }
     if (this.backend === 'local') { try { LS.set('mcjs:w:' + w.id, w); } catch (e) { throw this.nice(e); } return; }
-    this.mem.worlds.set(w.id, w);
+    this.mem.worlds.set(w.id, this.snapshot(w));
   },
   // a copy of a record with only what can be stored: plain objects, arrays, maps, sets, typed arrays and plain values
   // (class instances, functions, DOM objects and loops are left out)
@@ -182,6 +200,52 @@ const DB = {
     }
     path.delete(v);
     return out;
+  },
+  // Only ids supplied by a full restore are cleared. Normal saves update
+  // the listed records in place without touching other chunks. Each attempt calls
+  // records() again so a reopened database never resumes a half-consumed batch.
+  async replaceWorld(meta, ids, records) {
+    const prefixes = ids.map(id => id + ':');
+    if (this.backend === 'idb') {
+      return this.tx(['worlds', 'chunks'], 'readwrite', (worlds, transaction) => {
+        const chunks = transaction.objectStore('chunks');
+        for (const prefix of prefixes) chunks.delete(IDBKeyRange.bound(prefix, prefix + '\uffff'));
+        for (const [key, rec] of records()) chunks.put(rec, key);
+        worlds.put(meta);
+      });
+    }
+    if (this.backend === 'local') {
+      // localStorage has no transaction. Keep the previous raw values and
+      // write the metadata last. On quota failure release new space first.
+      const old = new Map(), next = new Map();
+      for (const prefix of prefixes) for (const k of LS.keys('mcjs:c:' + prefix)) old.set(k, localStorage.getItem(k));
+      for (const [key, rec] of records()) {
+        const v = { b: Array.from(rec.b), m: Array.from(rec.m) };
+        if (rec.w && rec.w.length) v.w = Array.from(rec.w);
+        const k = 'mcjs:c:' + key;
+        if (!old.has(k)) {
+          const before = localStorage.getItem(k);
+          if (before !== null) old.set(k, before);
+        }
+        next.set(k, JSON.stringify(v));
+      }
+      const changed = [];
+      try {
+        for (const [k, value] of next) { localStorage.setItem(k, value); changed.push(k); }
+        for (const k of old.keys()) if (!next.has(k)) { localStorage.removeItem(k); changed.push(k); }
+        LS.set('mcjs:w:' + meta.id, meta);
+      } catch (e) {
+        for (const k of changed) localStorage.removeItem(k);
+        for (const k of changed) if (old.has(k)) localStorage.setItem(k, old.get(k));
+        throw this.nice(e);
+      }
+      return;
+    }
+    const chunks = new Map(this.mem.chunks);
+    if (prefixes.length) for (const k of chunks.keys()) if (prefixes.some(p => k.startsWith(p))) chunks.delete(k);
+    for (const [key, rec] of records()) chunks.set(key, rec);
+    this.mem.worlds.set(meta.id, meta);
+    this.mem.chunks = chunks;
   },
   async deleteWorld(id) {
     if (this.backend === 'idb') {

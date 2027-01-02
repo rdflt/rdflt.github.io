@@ -278,12 +278,15 @@ const RoomExport = (() => {
     const d = meta.player;
     if (!d || !d.pos) return null;
     const D = DIMS.find((x) => x.dim === (meta.dim || 'overworld')) || DIMS[0];
+    // Vanilla has no cloud dimension. Use its overworld entrance, not island coordinates.
+    const pos = meta.dim === 'sky' ? (meta.cloudReturn || meta.worldSpawn || meta.spawn) : d.pos;
+    if (!pos) throw new Error('缺少云海返回位置，请先返回主世界再导出');
     const inv = d.inv || [], eq = {}, xp = Math.max(0, d.xp | 0);
     let level = 0, t = 0; while (t + xpNeeded(level) <= xp) { t += xpNeeded(level); level++; }
     [['head', 36], ['chest', 37], ['legs', 38], ['feet', 39], ['offhand', 40]].forEach(([k, i]) => { const it = itemNbt(inv[i]); if (it) eq[k] = it; });
     return {
       DataVersion: DV_OUT, Dimension: D.vdim,
-      Pos: [d.pos[0], d.pos[1] + D.minY, d.pos[2]].map(NBT.double), Motion: [0, 0, 0].map(NBT.double),
+      Pos: [pos[0], pos[1] + D.minY, pos[2]].map(NBT.double), Motion: [0, 0, 0].map(NBT.double),
       Rotation: [NBT.float(degOf(d.yaw)), NBT.float(-(d.pitch || 0) * 180 / Math.PI)], OnGround: NBT.byte(1), FallFlying: NBT.byte(0),
       Health: NBT.float(Math.max(1, d.health ?? 20)), foodLevel: d.food ?? 20, foodSaturationLevel: NBT.float(d.sat ?? 5),
       XpLevel: level, XpP: NBT.float((xp - t) / xpNeeded(level)), XpTotal: xp, AbsorptionAmount: NBT.float(d.absorption || 0),
@@ -349,7 +352,11 @@ const RoomExport = (() => {
           const k = cx + ',' + cz;
           if (cache.has(k)) return cache.get(k);
           let c = null;
-          if (saved.has(k)) { const rec = await DB.getChunk(sid, cx, cz); if (rec) c = { B: rleDecode(rec.b, N), M: rleDecode(rec.m, N), W: rec.w && rec.w.length ? new Set(rec.w) : null }; }
+          if (saved.has(k)) {
+            const rec = await DB.getChunk(sid, cx, cz);
+            if (!rec || !rec.b || !rec.b.length || !rec.m || !rec.m.length) throw new Error(D.dim + ' 区块 ' + k + ' 数据不完整，已中止导出');
+            c = { B: rleDecode(rec.b, N), M: rleDecode(rec.m, N), W: rec.w && rec.w.length ? new Set(rec.w) : null };
+          }
           cache.set(k, c);
           if (cache.size > 40) cache.delete(cache.keys().next().value);
           return c;

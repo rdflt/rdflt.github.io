@@ -206,6 +206,7 @@
       if (!addr) { this.state = 'left'; reject(new Error('先填房主地址（IP:端口）：在「多人游戏 → 邀请码」里填房主发给你的「本机地址」')); return; }
       let ws;
       try { ws = this.ws = new WebSocket(lanGuestWsUrl(addr)); } catch (e) { this.state = 'left'; reject(new Error('房主地址不对：' + (e && e.message || e))); return; }
+      this.waitForHost();
       ws.binaryType = 'arraybuffer';
       const send = (d) => { if (ws.readyState === 1) { try { ws.send(sigFrame(0, d).buffer); } catch (e) { console.warn('lan sig', e); } } };
       ws.onopen = () => { try { ws.send(JSON.stringify({ t: 'join', code, name: this.name })); } catch (e) { } };
@@ -216,6 +217,7 @@
         return true;
       };
       ws.onmessage = (e) => {
+        if (this.state === 'left') return;
         if (typeof e.data !== 'string') {
           if (!onSig(e.data)) {
             // 房主的 offer 可能比 joined 先到：先存起来，joined 建好 link 后补投
@@ -226,6 +228,8 @@
         }
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
         if (m.t === 'joined') {
+          if (this.link) return;
+          this.waitForHost();
           this.hostName = m.host;
           // 壳给的 iceServers 恒为空数组：同一 Wi-Fi 下靠 host candidate 直连，不加 STUN（断网时加 STUN 反而会卡）
           this.link = new P2PLink(m.ice || { iceServers: [] }, (x) => this.onMsg(x), (st) => {
@@ -237,12 +241,11 @@
             const q = this._earlySig; this._earlySig = null;
             for (const raw of q) onSig(raw);
           }
-          setTimeout(() => { if (this.state === 'connecting') this.lost('连接超时：房主的网络可能不通'); }, 30000);
-        } else if (m.t === 'error') { this.state = 'left'; reject(new Error(m.reason || '没能进入房间')); }
+        } else if (m.t === 'error') { this.lost(m.reason || '没能进入房间'); }
         else if (m.t === 'closed') this.lost('房主关闭了房间');
       };
-      ws.onerror = () => { if (this.state === 'connecting') { this.state = 'left'; reject(new Error('连不上房主：检查房主地址（IP:端口）和 Wi-Fi')); } };
-      ws.onclose = () => { if (this.state === 'connecting') { this.state = 'left'; reject(new Error('连不上房主：检查房主地址（IP:端口）和 Wi-Fi')); } };
+      ws.onerror = () => { if (this.state === 'connecting') { this.lost('连不上房主：检查房主地址（IP:端口）和 Wi-Fi'); } };
+      ws.onclose = () => { if (this.state === 'connecting') { this.lost('连不上房主：检查房主地址（IP:端口）和 Wi-Fi'); } };
     });
   };
 

@@ -298,24 +298,24 @@ class Game {
     await DB.putWorld(meta);
     return this.loadWorld(id);
   }
+  worldReadFailed(id, e) {
+    this.reportError('读取世界', e, true);
+    // (取消 goes back to the screen the world was opened from - through retries that failed again too - but never to a
+    // loading screen: cloudsave.js shows one while it downloads a newer copy, and it would have stayed up for good)
+    const sc = this.ui.screen, back = sc && sc.loadBack !== undefined ? sc.loadBack : sc instanceof LoadingScreen ? null : sc;
+    const cs = new ConfirmScreen(this, '无法读取这个世界', String(e && e.message || e).slice(0, 60), '重试', (yes) => {
+      if (yes) this.loadWorld(id); else this.ui.open(back || (this.state === 'title' ? new TitleScreen(this) : null));
+    });
+    cs.loadBack = back; this.ui.open(cs);
+  }
   async loadWorld(id) {
-    // (a read that fails - the browser's storage refused or gone - was an unhandled rejection: the click did nothing and
-    // said nothing. The reason is shown, with another try)
     let meta;
     try { meta = await DB.getWorld(id); }
-    catch (e) {
-      this.reportError('读取世界', e, true);
-      // (取消 goes back to the screen the world was opened from - through retries that failed again too - but never to a
-      // loading screen: cloudsave.js shows one while it downloads a newer copy, and it would have stayed up for good)
-      const sc = this.ui.screen, back = sc && sc.loadBack !== undefined ? sc.loadBack : sc instanceof LoadingScreen ? null : sc;
-      const cs = new ConfirmScreen(this, '无法读取这个世界', String(e && e.message || e).slice(0, 60), '重试', (yes) => {
-        if (yes) this.loadWorld(id); else this.ui.open(back || (this.state === 'title' ? new TitleScreen(this) : null));
-      });
-      cs.loadBack = back; this.ui.open(cs);
-      return;
-    }
-    if (!meta) return;
-    this.ui.open(new LoadingScreen(this, '正在载入世界…'));
+    catch (e) { return this.worldReadFailed(id, e); }
+    if (!meta || (typeof id === 'string' && id.startsWith('p2p~') && this.p2pGuest?.meta !== meta)) return;
+    const loading = new LoadingScreen(this, '正在载入世界…');
+    loading.openingWorld = true;
+    this.ui.open(loading);
     // initDims resets dimData before awaiting the chunk index. Stop the old
     // world tick and autosave until the new player and dimension are ready.
     if (this.state === 'play') { this.state = 'switching'; this.saveQ = null; }
@@ -327,7 +327,20 @@ class Game {
     this.welcome = true;
     setWorldFormat(meta.gen || 1);
     if (meta.gen === 2) this.genSetup(meta.seed);
-    await this.initDims(meta);
+    try {
+      await this.initDims(meta);
+      if (this.worldMeta !== meta) return;
+    } catch (e) {
+      if (this.worldMeta !== meta) return;
+      if (this.headlessHost) throw e;
+      this.worldMeta = null;
+      this.startTitle();
+      this.reportError('读取世界区块列表', e, true);
+      this.ui.open(new ConfirmScreen(this, '无法读取世界区块列表', '取消将返回标题，不会覆盖存档。', '重试', yes => {
+        if (yes) this.loadWorld(id); else this.ui.open(new TitleScreen(this));
+      }));
+      return;
+    }
     this.mode = meta.mode;
     this.hardcore = !!meta.hardcore; this.difficulty = this.hardcore ? 3 : (meta.difficulty ?? 2); this.cheats = !this.hardcore && (meta.cheats ?? true);
     this.iconAt = meta.icon ? 0 : performance.now() + 2500;
@@ -341,7 +354,7 @@ class Game {
     let sp = Array.isArray(meta.spawn) && meta.spawn.length >= 3 ? meta.spawn : null;
     let ws = Array.isArray(meta.worldSpawn) && meta.worldSpawn.length >= 3 ? meta.worldSpawn : null;
     if (!ws) {
-      if (meta.gen === 2) { const [x, z] = await this.genSpawn(); ws = [x, 200, z]; }
+      if (meta.gen === 2) { const [x, z] = await this.genSpawn(); if (this.worldMeta !== meta) return; ws = [x, 200, z]; }
       else ws = this.findSpawn();
       meta.worldSpawn = [...ws];
     }
@@ -396,8 +409,9 @@ class Game {
     cv.width = cv.height = 64;
     const c = cv.getContext('2d'); c.imageSmoothingQuality = 'high';
     c.drawImage(src, (src.width - s) / 2, (src.height - s) / 2, s, s, 0, 0, 64, 64);
-    // (the write's own failure is not worth a word - the icon is taken again next time - but it was an unhandled rejection)
-    try { this.worldMeta.icon = cv.toDataURL('image/png'); Promise.resolve(DB.putWorld(this.worldMeta)).catch(() => { }); } catch (e) { }
+    // The next save includes the thumbnail. Writing live metadata alone here
+    // could advance the inventory without the matching block changes.
+    try { this.worldMeta.icon = cv.toDataURL('image/png'); } catch (e) { }
   }
   async saveWorld(quiet) {
     // collectDimSave consumes the dirty list. A second save must wait for
@@ -417,34 +431,32 @@ class Game {
     this.saveQ = null;
     if (!this.worldMeta || this.state !== 'play') return false;
     const p = this.player;
-    const lists = this.collectDimSave();
-    const m = this.worldMeta;
-    m.lastPlayed = Date.now(); m.time = this.worldTime; m.mode = this.mode; m.difficulty = this.difficulty; m.weather = this.weather; m.rainTarget = this.rainTarget; m.weatherTimer = Math.round(this.weatherTimer);
-    const ws = (Array.isArray(m.worldSpawn) && m.worldSpawn.length >= 3) ? m.worldSpawn : (Array.isArray(p.spawn) && p.spawn.length >= 3 ? p.spawn : (Array.isArray(m.spawn) && m.spawn.length >= 3 ? m.spawn : null));
-    if (ws) m.worldSpawn = [...ws];
-    m.spawn = (Array.isArray(p.spawn) && p.spawn.length >= 3) ? [...p.spawn] : (m.worldSpawn ? [...m.worldSpawn] : null);
-    m.adv = this.adv; m.stats = this.stats; m.tutorial = this.tutorial;
-    if (this.animalChunks && this.animalChunksFor === m.id) m.animalChunks = [...this.animalChunks];
-    // (what an open screen holds for now goes into empty slots of the saved copy - see Ui.pendingStacks)
-    let inv = p.inv.slots;
-    const pend = this.ui && this.ui.pendingStacks ? this.ui.pendingStacks() : [];
-    if (pend.length) { inv = inv.slice(); for (const st of pend) { const i = inv.findIndex((x, j) => j < 36 && !x); if (i >= 0) inv[i] = { ...st }; } }
-    m.player = { pos: [...p.pos], yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, xp: p.xp, inv, sel: p.inv.sel, flying: p.flying,
-      effects: p.effects ? [...p.effects].map(([k, e]) => [k, e.amp, e.dur, e.ambient]) : [], absorption: p.absorption || 0, enchSeed: p.enchSeed, bedSpawn: !!p.bedSpawn, spawnYaw: p.spawnYaw, spawnDim: p.spawnDim || null };
-    let done = 0;
+    let lists = [];
     try {
-      for (const [sid, list] of lists) { await DB.putChunks(sid, list); done++; }
-      await DB.putWorld(m);
+      const m = this.worldMeta;
+      m.lastPlayed = Date.now(); m.time = this.worldTime; m.mode = this.mode; m.difficulty = this.difficulty; m.weather = this.weather; m.rainTarget = this.rainTarget; m.weatherTimer = Math.round(this.weatherTimer);
+      const ws = (Array.isArray(m.worldSpawn) && m.worldSpawn.length >= 3) ? m.worldSpawn : (Array.isArray(p.spawn) && p.spawn.length >= 3 ? p.spawn : (Array.isArray(m.spawn) && m.spawn.length >= 3 ? m.spawn : null));
+      if (ws) m.worldSpawn = [...ws];
+      m.spawn = (Array.isArray(p.spawn) && p.spawn.length >= 3) ? [...p.spawn] : (m.worldSpawn ? [...m.worldSpawn] : null);
+      m.adv = this.adv; m.stats = this.stats; m.tutorial = this.tutorial;
+      if (this.animalChunks && this.animalChunksFor === m.id) m.animalChunks = [...this.animalChunks];
+      // (what an open screen holds for now goes into empty slots of the saved copy - see Ui.pendingStacks)
+      let inv = p.inv.slots;
+      const pend = this.ui && this.ui.pendingStacks ? this.ui.pendingStacks() : [];
+      if (pend.length) { inv = inv.slice(); for (const st of pend) { const i = inv.findIndex((x, j) => j < 36 && !x); if (i >= 0) inv[i] = { ...st }; } }
+      m.player = { pos: [...p.pos], yaw: p.yaw, pitch: p.pitch, health: p.health, food: p.food, sat: p.saturation, xp: p.xp, inv, sel: p.inv.sel, flying: p.flying,
+        effects: p.effects ? [...p.effects].map(([k, e]) => [k, e.amp, e.dur, e.ambient]) : [], absorption: p.absorption || 0, enchSeed: p.enchSeed, bedSpawn: !!p.bedSpawn, spawnYaw: p.spawnYaw, spawnDim: p.spawnDim || null };
+      lists = this.collectDimSave();
+      await DB.putWorld(m, lists);
       if (!quiet) this.ui.message('世界已保存', '#AAAAAA');
       return true;
     } catch (e) {
-      // (the chunks not written go back on the list: they were taken off it before the write, so one failed save
-      // used to lose them for good - the next save wrote only what changed after it)
-      for (const [sid, list] of lists.slice(done)) {
+      // A failed transaction commits no dimension. Retry every affected chunk.
+      for (const [sid, list] of lists) {
         const dim = Object.keys(this.dimData || {}).find((d) => this.dimStoreId(d) === sid), d = dim && this.dimData[dim];
         if (d && d.dirtySaved) for (const [cx, cz] of list) d.dirtySaved.add(ckey(cx, cz));
       }
-      this.ui.message('保存失败: ' + e.message, '#FF5555');
+      this.ui.message('保存失败: ' + (e?.message || '无法写入世界数据'), '#FF5555');
       if (typeof Telemetry !== 'undefined' && Telemetry.count) Telemetry.count('save_fail');
       return false;
     }
@@ -562,23 +574,44 @@ class Game {
   }
   // a chunk's saved data, read from the database on demand: true when it is known (in memory, or the chunk has
   // none); otherwise the read starts (once) and the chunk waits
-  // A read that fails, or hasn't answered after 8 s, is tried again (3 times): giving up at once used to
-  // treat the chunk as never saved, so it came back as fresh terrain and the next save wrote over the edits
+  // An indexed record must never fall through to terrain generation. Timed-out
+  // requests may finish out of order, so only the current request owns the key.
   savedReady(w, k) {
     if (!w.savedIndex || !w.savedIndex.has(k) || w.savedChunks.has(k)) return true;
-    const f = w.savedFetch instanceof Map ? w.savedFetch : (w.savedFetch = new Map()), now = performance.now();
-    const t = f.get(k);
-    if (t === undefined || now - t > 8000) {
-      f.set(k, now);
-      const tries = w.savedTries || (w.savedTries = new Map());
-      DB.getChunk(w.savedStore, Math.floor(k / 65536) - 32768, (k % 65536) - 32768).then(
-        (rec) => { f.delete(k); tries.delete(k); if (rec) w.savedChunks.set(k, rec); else w.savedIndex.delete(k); },
-        (e) => {
-          f.delete(k);
-          const n = (tries.get(k) || 0) + 1; tries.set(k, n);
-          if (n >= 3) { tries.delete(k); w.savedIndex.delete(k); this.reportError('读取存档区块', e); }
-        });
+    const reads = w.savedFetch || (w.savedFetch = new Map()), now = performance.now();
+    const prev = reads.get(k);
+    if (prev && now < prev.next) return false;
+    // A guest can spend 20 seconds assembling a chunk. Replacing the
+    // request after 8 seconds discarded valid replies on slow links.
+    const timeout = this.p2pGuest ? 21000 : 8000;
+    const request = { next: now + timeout, failures: prev ? prev.failures : 0, pending: true };
+    reads.set(k, request);
+    const failed = err => {
+      if (reads.get(k) !== request) return;
+      request.pending = false;
+      request.failures++;
+      request.next = performance.now() + (request.failures >= 3 ? 3000 : 0);
+      if (request.failures !== 3) return;
+      this.reportError('读取存档区块', err, true);
+      if (this.world !== w || !this.ui) return;
+      const screen = this.ui.screen;
+      if (this.state === 'loading' && screen instanceof LoadingScreen) {
+        screen.text = '区块读取失败，正在重试…';
+        if (screen.openingWorld) { screen.allowCancel = true; screen.layout(); }
+      } else this.ui.message('存档区块读取失败，正在重试，原区块已保留', '#FFAA55');
+    };
+    if (prev && prev.pending) {
+      failed(new Error('读取区块超时'));
+      if (request.failures >= 3) return false;
+      request.pending = true;
+      request.next = now + timeout;
     }
+    DB.getChunk(w.savedStore, Math.floor(k / 65536) - 32768, (k % 65536) - 32768).then(rec => {
+      if (reads.get(k) !== request) return;
+      if (!rec || !rec.b || !rec.b.length || !rec.m || !rec.m.length) return failed(new Error('区块记录不完整'));
+      reads.delete(k);
+      if (!w.savedChunks.has(k)) w.savedChunks.set(k, rec);
+    }, failed);
     return false;
   }
   // chunk jobs (decorate / finalise / mesh) take several ms each and can't be split: after the first one in a
@@ -669,7 +702,9 @@ class Game {
     if (saved) {
       ch = new Chunk(cx, cz);
       decodeChunk(saved, ch);
-      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
+      // Reloaded End and Nether chunks must not acquire overworld biomes.
+      if(w.dim==='end' || w.dim==='nether') ch.biome.fill(w.dim==='end'?BI.END:BI.NETHER);
+      else for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
         const c = w.flat ? { temp: 0.3, humid: 0.2, h: 60, river: 0, cont: 0.3, mount: 0 } : w.column(cx * 16 + x, cz * 16 + z);
         ch.biome[z * 16 + x] = w.biomeOf(c);
         w.tintFor(w.grassMap, c.temp, c.humid, ch.grass, (z * 16 + x) * 3);
@@ -851,9 +886,7 @@ class Game {
       w.savedChunks.set(k, rec); if (w.savedIndex) w.savedIndex.add(k); S.dirty.add(k); ch.modified = false;
     } while (S.i < S.q.length && performance.now() - t0 < 1.5);
     if (S.i < S.q.length) return;
-    // (one changed again since it was encoded is encoded and listed again by collectDimSave: not from the list too, or
-    // it was written twice)
-    for (const ch of S.q) if (ch.modified && w.chunks.get(ckey(ch.cx, ch.cz)) === ch) S.dirty.delete(ckey(ch.cx, ch.cz));
+    // collectDimSave refreshes any changed chunks and deduplicates by key.
     this.saveQ = null; this.saveWorld(true);
   }
 
@@ -900,6 +933,7 @@ class Game {
     if (this.p2pGuest) { this.guard('interaction', () => this.handleInteraction()); this.guard('p2p', () => this.p2pGuest.tick()); return; } // a local room's guest (p2p.js): the host runs the world // on a server: everything else is the server's (net.js)
     if (p.pos[1] + (this.world.minY || 0) < 16 && p.pos[1] < SEA - 30 && !(this.world.flatTop < 16) && !this.adv.deep) this.grant('deep');
     if (!this.sleeping) this.guard('interaction', () => this.handleInteraction()); // (asleep: no mining the bed away)
+    if (this.state !== 'play') return;
     this.guard('portals', () => this.tickPortals());
     // in a wall (vanilla isInWall: a small box at the eyes inside a full, opaque block - sand fallen on the player,
     // a block placed into them): 1 damage every half second. There was none - buried players just saw through the
@@ -914,6 +948,7 @@ class Game {
       if (e.dead) continue;
       if (!e.alwaysTick && (!this.world.isLoaded(Math.floor(e.pos[0]), Math.floor(e.pos[2])) || !this.world.isLoaded(Math.floor(e.pos[0]) + 16, Math.floor(e.pos[2])) || !this.world.isLoaded(Math.floor(e.pos[0]) - 16, Math.floor(e.pos[2])))) { e.savePrev(); continue; }
       this.tickEntity(e);
+      if (this.state !== 'play') return; // a thrown pearl started a gateway transfer
     }
     if (this.worldMeta && this.worldMeta.jingPartner && typeof JingSurvival !== 'undefined')
       this.guard('生存伙伴', () => JingSurvival.tick(this));
@@ -990,7 +1025,6 @@ class Game {
     for (const k of missing) {
       if (this.genPending) this.genPending.delete(k);
       if (w.protoKeys && w.protoKeys.delete(k)) gone.push(k);
-      if (w.savedFetch instanceof Map) w.savedFetch.delete(k);
     }
     if (gone.length && cw && !cw.failed && cw.world === w) cw.post({ type: 'unloaded', epoch: cw.epoch, keys: gone });
     if (cw && !cw.failed && cw.meshCb.size && now - (cw.lastMesh || 0) > 10000) { for (const cb of cw.meshCb.values()) cb(null); cw.meshCb.clear(); }
@@ -1237,7 +1271,13 @@ class Game {
       if (ch) { if (beOld || beNew) ch.chests = null; else ch.spawners = null; }
     }
     const k = `${x},${y},${z}`;
-    const be = this.blockEntities.get(k);
+    // Breaking an unopened structure chest must drop its contents as well.
+    let be = this.blockEntities.get(k);
+    if (!this.net && !this.p2pGuest && !BLOCKS[id]?.chestLike &&
+        ((BLOCKS[old]?.chestLike && (oldMeta & 8)) || (be?.type === 'chest' && be.loot))) {
+      if (!be) be = this.getBlockEntity(x, y, z, 'chest');
+      this.fillLoot(be, x, y, z);
+    }
     if (be && !(BLOCKS[id] && BLOCKS[id].chestLike) && id !== 20 && id !== 117) {
       const drops = be.type === 'brewing' ? [...(be.bottles || []), be.ingredient, be.fuel] : be.items ? be.items : be.slots ? be.slots : [be.input, be.fuel, be.output]; // (items: a campfire's food)
       // (stacks only: a command block's output is its last message - the text was spread into a "stack" with no item
@@ -1727,6 +1767,14 @@ class Game {
       be = type === 'chest' ? { type, pos: [x, y, z], slots: new Array(27).fill(null) } : { type, pos: [x, y, z], input: null, fuel: null, output: null, burn: 0, burnMax: 0, cook: 0 };
       this.blockEntities.set(k, be);
     }
+    // Hoppers may reach a chest before the player does. Consume its unopened
+    // flag exactly once so an automated extraction cannot reroll the loot.
+    if (type === 'chest' && !this.net && !this.p2pGuest) {
+      const meta = this.world.getMeta(x, y, z);
+      const unopened = (meta & 8) && BLOCKS[this.world.getBlock(x, y, z)]?.chestLike;
+      if (unopened || be.loot) this.fillLoot(be, x, y, z);
+      if (unopened) this.world.setMeta(x, y, z, meta & ~8);
+    }
     return be;
   }
   trySleep(x, y, z) {
@@ -1811,6 +1859,15 @@ class Game {
   }
   fillLoot(be, x, y, z) {
     const r = RNG(hashStr('loot' + this.world.seed + ':' + x + ':' + y + ':' + z));
+    if (this.world.dim==='end' && !be.loot) {
+      const city=this.world.endCity(Math.floor(x/320),Math.floor(z/320));
+      if(city && ((x===city.x+18 && y===79 && z===city.z-3) || (x===city.x+3 && y===71 && z===city.z+16))) {
+        be.slots[13]=makeStack(y===79?'elytra':'diamond_pickaxe');
+        be.slots[4]=makeStack('diamond',1+r.int(4));
+        be.slots[19]=makeStack('gold_ingot',3+r.int(5));
+        return;
+      }
+    }
     // vanilla loot table of a structure chest
     if (be.loot) { if (typeof Loot !== 'undefined') Loot.fill(be.slots, be.loot, r); delete be.loot; return; }
     const table = [['bread', 1, 3, 0.5], ['wheat', 1, 4, 0.5], ['iron_ingot', 1, 4, 0.55], ['gold_ingot', 1, 3, 0.35], ['coal', 3, 8, 0.5], ['string', 1, 4, 0.4],
@@ -2725,10 +2782,7 @@ class Game {
     // a water bucket fills a block that can hold water: the one clicked, else the one in front of it
     // (BucketItem.emptyContents with a LiquidBlockContainer)
     if (placeId === WATER && this.dim !== 'nether') {
-      if (CloudSea.enter(this,x+D[0],y+D[1],z+D[2])) {
-        if(this.mode!=='creative') p.inv.slots[p.inv.sel]=makeStack('bucket');
-        return;
-      }
+      if (def.key === 'water_bucket' && CloudSea.enter(this, x+D[0], y+D[1], z+D[2], held)) return;
       for (const [qx, qy, qz] of [[x, y, z], [x + D[0], y + D[1], z + D[2]]]) {
         if (!canWaterlog(w.getBlock(qx, qy, qz), w.getMeta(qx, qy, qz)) || w.isWaterlogged(qx, qy, qz)) continue;
         w.setWaterlogged(qx, qy, qz, true);

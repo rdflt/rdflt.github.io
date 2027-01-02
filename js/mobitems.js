@@ -378,6 +378,7 @@ const MOB_BUCKET = { cod_bucket: 'cod', salmon_bucket: 'salmon', pufferfish_buck
     }
     // powder snow: place it, or scoop it up with an empty bucket
     if (k === 'powder_snow_bucket' && t && !this.targetEntity && BID.powder_snow !== undefined) {
+      if (!p.sneaking && /(^|_)cauldron$/.test(BLOCKS[t.id].key)) return _use.call(this);
       const D = DIRS[t.face], [x, y, z] = BLOCKS[t.id].replaceable ? t.pos : [t.pos[0] + D[0], t.pos[1] + D[1], t.pos[2] + D[2]];
       const cur = w.getBlock(x, y, z);
       if (cur && !BLOCKS[cur].replaceable) return;

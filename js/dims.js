@@ -37,14 +37,15 @@ Game.prototype.initDims = async function (meta) {
   // its saved and newly generated chunks still fit together)
   if (!meta.end.dragonSpawned && !meta.end.dragonKilled) meta.end.podium2 = true;
   const d = await this.loadDimData(this.dim);
-  this.applyDim(d);
+  if (this.worldMeta === meta) this.applyDim(d);
 };
 Game.prototype.loadDimData = async function (dim) {
   if (this.dimData[dim]) return this.dimData[dim];
-  const w = this.makeWorld(dim);
+  const w = this.makeWorld(dim), data = this.dimData;
   // which chunks have saved data; each record is read when its chunk loads (savedReady)
   w.savedStore = this.dimStoreId(dim);
-  w.savedIndex = await DB.chunkKeys(w.savedStore);
+  w.savedIndex = await dimensionRead(DB.chunkKeys(w.savedStore));
+  if (this.dimData !== data) throw new Error('已离开世界');
   w.savedChunks = new Map();
   const md = this.worldMeta.dims[dim] || { blockEntities: {}, mobs: [] };
   const d = { dim, world: w, entities: [], blockEntities: new Map(Object.entries(md.blockEntities || {})), pendingMobs: (md.mobs || []).slice(), dirtySaved: new Set() };
@@ -69,6 +70,32 @@ Game.prototype.stashDim = function () {
   d.entities = this.entities.filter(e => !e.dead && !(e instanceof ItemEntity && e.age > 5000));
   d.pendingMobs = this.pendingMobs;
 };
+async function dimensionRead(promise) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('读取维度存档超时')), 20000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+// Verify saved chunks needed for the landing area while the source is still
+// live. A missing record must not leave the player waiting in the destination.
+async function prepareLanding(w, pos, distance) {
+  const cx = Math.floor(pos[0]) >> 4, cz = Math.floor(pos[2]) >> 4;
+  const radius = Math.max(1, Math.min(3, distance | 0)), reads = [];
+  for (let dx = -radius; dx <= radius; dx++) for (let dz = -radius; dz <= radius; dz++) {
+    const x = cx + dx, z = cz + dz, k = ckey(x, z);
+    if (!w.savedIndex.has(k) || w.savedChunks.has(k)) continue;
+    reads.push(DB.getChunk(w.savedStore, x, z).then(rec => {
+      if (!rec || !rec.b || !rec.b.length || !rec.m || !rec.m.length) throw new Error('目的地区块记录不完整');
+      if (w.savedFetch) w.savedFetch.delete(k);
+      if (!w.savedChunks.has(k)) w.savedChunks.set(k, rec);
+    }));
+  }
+  if (reads.length) await dimensionRead(Promise.all(reads));
+}
+
 // Switch dimension; `place` runs once the destination chunks are loaded and must position the player
 Game.prototype.changeDimension = async function (target, pos, place) {
   if (this.state !== 'play') return;
@@ -76,8 +103,19 @@ Game.prototype.changeDimension = async function (target, pos, place) {
   const ls = new LoadingScreen(this, target === 'sky' ? '正在进入云海之境…' : target === 'nether' ? '正在进入下界…' : target === 'end' ? '正在进入末地…' : '正在返回主世界…');
   ls.keepPointer = true;
   this.ui.open(ls);
-  this.stashDim();
-  const d = await this.loadDimData(target);
+  // Read the destination index before releasing any live chunks.
+  let d;
+  try {
+    d = await this.loadDimData(target);
+    await prepareLanding(d.world, pos, this.settings.renderDist);
+    this.stashDim();
+  } catch (e) {
+    this.state = 'play';
+    this.ui.close();
+    this.reportError('切换维度', e, true);
+    this.ui.message('维度加载失败，已留在原地，请重试', '#FFAA55');
+    return false;
+  }
   this.applyDim(d);
   const p = this.player;
   p.world = this.world;
@@ -96,9 +134,8 @@ Game.prototype.collectDimSave = function () {
   cur.entities = this.entities; cur.pendingMobs = this.pendingMobs;
   for (const [dim, d] of Object.entries(this.dimData)) {
     const w = d.world, list = [];
-    if (dim === this.dim) for (const ch of w.chunks.values()) if (ch.modified) { const rec = encodeChunk(ch), k = ckey(ch.cx, ch.cz); w.savedChunks.set(k, rec); if (w.savedIndex) w.savedIndex.add(k); list.push([ch.cx, ch.cz, rec]); ch.modified = false; }
+    if (dim === this.dim) for (const ch of w.chunks.values()) if (ch.modified) { const rec = encodeChunk(ch), k = ckey(ch.cx, ch.cz); w.savedChunks.set(k, rec); if (w.savedIndex) w.savedIndex.add(k); d.dirtySaved.add(k); ch.modified = false; }
     for (const k of d.dirtySaved) { const rec = w.savedChunks.get(k); if (rec) list.push([Math.floor(k / 65536) - 32768, (k % 65536) - 32768, rec]); }
-    d.dirtySaved.clear();
     const ents = (dim === this.dim ? this.entities : d.entities);
     m.dims[dim] = {
       blockEntities: Object.fromEntries(d.blockEntities),
@@ -111,6 +148,9 @@ Game.prototype.collectDimSave = function () {
   }
   m.dim = this.dim;
   delete m.blockEntities; delete m.mobs;
+  // A later dimension or entity can fail to serialize. Until the full batch
+  // exists, every encoded chunk must remain available for the next save.
+  for (const d of Object.values(this.dimData)) d.dirtySaved.clear();
   return out;
 };
 
@@ -197,7 +237,7 @@ Game.prototype.dimEnv = function (env) {
 // Try to light a nether portal whose interior contains (x,y,z). Returns true on success.
 Game.prototype.tryLightPortal = function (x, y, z) {
   const w = this.world;
-  if (this.dim === 'end') return false;
+  if (this.dim === 'end' || this.dim === 'sky') return false;
   const isFrame = (id) => id === 28;
   const inner = (id) => id === 0 || id === 171;
   for (const axis of [0, 1]) {
@@ -239,6 +279,7 @@ Game.prototype.portalValid = function (x, y, z) {
 };
 // player standing in portal blocks
 Game.prototype.tickPortals = function () {
+  if (this.player.deathTime > 0 || this.player.health <= 0) return;
   if(this.dim==='sky') return CloudSea.tick(this);
   const p = this.player, w = this.world, b = p.box();
   if (this.dim==='end' && this.worldMeta && this.tickCount%20===0) this.endGates();
@@ -247,9 +288,12 @@ Game.prototype.tickPortals = function () {
   for (let x = Math.floor(b[0]); x <= Math.floor(b[3]); x++) for (let y = Math.floor(b[1]); y <= Math.floor(b[4]); y++) for (let z = Math.floor(b[2]); z <= Math.floor(b[5]); z++) {
     const id = w.getBlock(x, y, z);
     if (id === 170) inNether = true;
-    else if (id === 175 && b[1] < y + 0.75) inEnd = true;
+    else if (id === 175) {
+      // At the edge the player's centre can be in a different block.
+      if (this.dim === 'end' && !p.portalLock && this.useEndGate(x, y, z)) return;
+      if (b[1] < y + 0.75) inEnd = true;
+    }
   }
-  if(inEnd && this.dim==='end' && !p.portalLock && this.useEndGate(...p.pos.map(Math.floor))) return;
   if (inEnd && !p.portalLock) { p.portalLock = true; this.enterEndPortal(); return; }
   if (inNether && p.deathTime === 0) {
     if (!p.portalLock) {
@@ -263,8 +307,8 @@ Game.prototype.tickPortals = function () {
   }
   this.portalOverlay = Math.min(1, (p.portalT || 0) / 80);
 };
-Game.prototype.useNetherPortal = function () {
-  const p = this.player, toNether = this.dim === 'overworld';
+Game.prototype.useNetherPortal = function (destination) {
+  const p = this.player, toNether = destination ? destination === 'nether' : this.dim === 'overworld';
   const target = toNether ? 'nether' : 'overworld', scale = toNether ? 1 / 8 : 8;
   const tx = Math.floor(p.pos[0] * scale), tz = Math.floor(p.pos[2] * scale);
   const list = this.worldMeta.portals[target] || [], range = toNether ? 16 : 128;
@@ -680,13 +724,37 @@ class CreditsScreen extends MenuScreen {
   mouseDown() { }
 }
 
+// Old saves used the same block for gateways and the exit fountain.
+// The frame survives even when importing a world without its gate index.
+function endGateFrame(w,x,y,z) {
+  return w.getBlock(x,y-1,z)===6 && w.getBlock(x,y+1,z)===6 &&
+    (w.getBlock(x,y+2,z)===6 || w.getBlock(x+1,y+1,z)===6);
+}
+function endGateBlock(w,x,y,z) {
+  return w.getBlock(x,y,z)===175 && (w.getMeta(x,y,z)===1 || endGateFrame(w,x,y,z));
+}
 // A paired passage within the End. Only place the frames in empty space.
 Game.prototype.endGates = function () {
   const w=this.world, end=this.worldMeta.end;
-  if (!end.dragonKilled) return;
+  if (!end.dragonKilled && !end.opusGates?.[40] && !end.opusGates?.[1032]) return;
   const gates=end.opusGates || (end.opusGates={});
   for (const x of [40,1032]) {
-    if (!w.isLoaded(x,8) || gates[x]) continue;
+    if (!w.isLoaded(x,8)) continue;
+    const old=Number(gates[x]);
+    if (Number.isInteger(old) && old>2 && old<HEIGHT-2 && w.getBlock(x,old,8)===175) {
+      gates[x]=old;
+      continue;
+    }
+    delete gates[x];
+    // Recover the original opening before allocating any new frame.
+    for(let y=3;y<HEIGHT-2;y++) {
+      if(endGateBlock(w,x,y,8)) { gates[x]=y; break; }
+      if(!w.getBlock(x,y,8) && endGateFrame(w,x,y,8)) {
+        w.setBlock(x,y,8,175,1,0);
+        gates[x]=y; break;
+      }
+    }
+    if(gates[x]) continue;
     for(let y=68;y<HEIGHT-4;y++) {
       let free=true;
       for(let i=-2;i<=2;i++) for(let j=-2;j<=2;j++) for(let h=-2;h<=2;h++)
@@ -697,7 +765,14 @@ Game.prototype.endGates = function () {
         for(const [i,j] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]) w.setBlock(x+i,y+h,8+j,6,0,0);
         w.setBlock(x,y+2*h,8,6,0,0);
       }
-      w.setBlock(x,y,8,175,0,0);
+      // A gateway floor can be a dozen blocks above the island. Give
+      // walkers a route down without cutting through existing builds.
+      if(x===1032) for(let step=1;step<=20;step++){
+        const sx=x+2+step, sy=y-2-step;
+        if(!w.isLoaded(sx,8) || w.getBlock(sx,sy,8) || w.getBlock(sx,sy+1,8) || w.getBlock(sx,sy+2,8)) break;
+        w.setBlock(sx,sy,8,172,0,0);
+      }
+      w.setBlock(x,y,8,175,1,0);
       gates[x]=y;
       break;
     }
@@ -705,22 +780,38 @@ Game.prototype.endGates = function () {
 };
 Game.prototype.useEndGate = function(x,y,z) {
   const end=this.worldMeta && this.worldMeta.end;
-  if(this.dim!=='end'||z!==8||!end||!end.opusGates||end.opusGates[x]!==y||this.world.getBlock(x,y,z)!==175) return false;
-  if(this.state!=='play'||this.p2pGuest||this.net) return false;
-  const tx=x===40?1032:40;
+  const w=this.world;
+  if(this.dim!=='end' || !end || w.getBlock(x,y,z)!==175) return false;
+  const paired=z===8 && (x===40 || x===1032);
+  const known=paired && (Number(end.opusGates?.[x])===y || (end.dragonKilled && y>=68));
+  if(!known && !endGateBlock(w,x,y,z)) return false;
+  // A blocked gateway must never fall through to the credits/overworld exit.
+  if(this.state!=='play' || this.p2pGuest || this.net || this.player.deathTime>0) return true;
+  const gates=end.opusGates || (end.opusGates={});
+  if(paired) gates[x]=y;
+  const tx=Math.hypot(x,z)<512?1032:40;
+  this.player.portalLock=true;
   this.changeDimension('end',[tx+2.5,70,8.5],()=>{
     this.endGates();
     const w=this.world, base=end.opusGates[tx]||68;
     let dest;
+    for(const d of [2,-2]){
+      const pos=safeStandAt(this.player,tx+d,base-1,8,true);
+      if(pos){dest=pos;break;}
+    }
     for(let r=2;r<=6 && !dest;r++) for(const sign of [1,-1]) {
       const i=tx+r*sign,h=w.surfaceY(i,8,true);
       if(h>0 && h<HEIGHT-3 && SOLIDCUBE[w.getBlock(i,h,8)] && !w.getBlock(i,h+1,8)&&!w.getBlock(i,h+2,8)) { dest=[i+.5,h+1,8.5]; break; }
     }
     if(!dest) {
-      const h=Math.min(HEIGHT-4,Math.max(base,w.surfaceY(tx+2,8,true)+1));
-      w.setBlock(tx+2,h,8,172,0,0);dest=[tx+2.5,h+1,8.5];
+      for(let h=base;h<HEIGHT-2;h++){
+        if(w.getBlock(tx+2,h,8)||w.getBlock(tx+2,h+1,8)||w.getBlock(tx+2,h+2,8)) continue;
+        w.setBlock(tx+2,h,8,172,0,0);dest=[tx+2.5,h+1,8.5];break;
+      }
+      if(!dest) dest=[tx+.5,base+3,8.5];
     }
     this.player.pos=dest; this.player.prev=dest.slice();
+    this.player.portalLock=false; this.player.fallDist=0;
     this.ui.message(tx===40?'已返回末地主岛':'已抵达末地外岛，用末影珍珠穿过折跃门即可返回','#BBAAFF');
   });
   return true;

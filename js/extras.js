@@ -131,7 +131,7 @@ class WaypointScreen extends FormScreen {
       const y = 36 + i * 22, d = Math.round(Math.hypot(wp.pos[0] - p.pos[0], wp.pos[2] - p.pos[2]));
       c.fillStyle = wp.color; c.fillRect(cx - 150, y + 6, 6, 6);
       Font.draw(c, fitText(wp.name, 80), cx - 140, y + 6, '#FFFFFF');
-      Font.draw(c, (wp.dim || 'overworld') === (g.dim || 'overworld') ? d + 'm' : { nether: '下界', end: '末地', overworld: '主世界' }[wp.dim], cx - 52, y + 6, '#A0A0A0');
+      Font.draw(c, (wp.dim || 'overworld') === (g.dim || 'overworld') ? d + 'm' : (DIM_CN[wp.dim] || wp.dim), cx - 52, y + 6, '#A0A0A0');
     });
     this.drawFields(ui);
   }

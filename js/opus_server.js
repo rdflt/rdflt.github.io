@@ -1126,8 +1126,7 @@
           this.world.name = this.name.trim() || this.world.name;
           g.ui.message('正在转换为原版存档…', '#AAAAAA');
           try {
-            if (g.state === 'play' && g.worldMeta && g.worldMeta.id === this.world.id) { const ok = await g.saveWorld(true); if (ok === false) throw new Error('保存当前世界失败，已中止'); }
-            await DB.putWorld(this.world);
+            await this.saveForExport();
             const res = await VanillaExport.exportWorld(this.world.id, (f, t) => g.ui.message((t || '正在转换…') + ' ' + Math.round(f * 100) + '%', '#AAAAAA'));
             g.ui.message('已导出 ' + res.name + '（' + fmtSz(res.size) + '，' + res.chunks + ' 个区块），在下载目录里', '#55FF55');
           } catch (e) { console.error(e); g.ui.message('导出原版存档失败: ' + String(e && e.message || e), '#FF5555'); }

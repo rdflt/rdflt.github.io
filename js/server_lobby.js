@@ -85,14 +85,17 @@
       this.rej = (e) => finish(reject, e);
       let ws, joined = false;
       try { ws = this.ws = new WebSocket(p2pWsUrl(base)); } catch (e) { this.state = 'left'; reject(new Error('连不上服务器：' + (e && e.message || e))); return; }
-      const failConn = (msg) => { if (this.state === 'connecting') { this.state = 'left'; if (!settled) finish(reject, new Error(msg)); } };
-      const timer = setTimeout(() => { if (this.state === 'connecting') this.lost('连接超时：房主的网络可能不通，或者房主已经关了房间'); }, 30000);
+      const failConn = (msg) => { if (this.state === 'connecting') this.lost(msg); };
+      this.waitForHost();
       ws.onopen = () => { try { ws.send(JSON.stringify({ t: 'join', code, token: (typeof Account !== 'undefined' && Account.token) || undefined, name: this.name, d: (window.OpusPresence && OpusPresence.id) || undefined })); } catch (e) { } };
       ws.onmessage = (e) => {
+        if (this.state === 'left') return;
         if (typeof e.data !== 'string') return;
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
         if (m.t === 'joined') {
-          joined = true; clearTimeout(timer); this.hostName = m.host;
+          if (this.link) return;
+          this.waitForHost();
+          joined = true; this.hostName = m.host;
           this.link = new P2PLink(m.ice || { iceServers: [] }, (x) => this.onMsg(x), (st) => {
             if ((st === 'failed' || st === 'closed' || st === 'disconnected') && this.state !== 'left') this.lost(st === 'failed' ? '没连上房主：双方网络不通（可以换个网络，或者让房主改用别的网络）' : '和房主的连接断开了');
           });
@@ -100,7 +103,7 @@
           pc.ondatachannel = (ev) => this.link.wire(ev.channel);
         } else if (m.t === 'signal') {
           if (this.link) { try { this.link.signal(m.data, (d) => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'signal', data: d })); }).catch((err) => console.warn('lobby guest signal', err)); } catch (err) { } }
-        } else if (m.t === 'error') { this.state = 'left'; clearTimeout(timer); if (!settled) finish(reject, new Error(m.reason || '没能进入房间')); }
+        } else if (m.t === 'error') { this.lost(m.reason || '没能进入房间'); }
         else if (m.t === 'closed') this.lost('房主关闭了房间');
       };
       ws.onerror = () => failConn(joined ? '和服务器断开了' : '连不上服务器：请检查网络后重试');

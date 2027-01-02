@@ -74,6 +74,15 @@ class LoadingScreen extends MenuScreen {
   }
   layout() {
     const u = this.game.ui, g = this.game, cx = u.w / 2;
+    if (this.allowCancel && this.openingWorld) {
+      this.widgets = [{ x: cx - 75, y: u.h / 2 + 36, w: 150, h: 20, label: '返回标题', onClick: () => {
+        if (g.state !== 'loading' || g.ui.screen !== this) return;
+        if (g.p2pGuest) return g.quitToTitle();
+        g.worldMeta = null;
+        g.startTitle();
+      } }];
+      return;
+    }
     this.widgets = !this.queue ? [] : [
       { x: cx - 100, y: u.h / 2 + 60, w: 200, h: 20, label: '去公开房间（加入正在玩的）', onClick: () => { g.leaveServer(); g.ui.open(new MultiplayerScreen(g, null)); } },
       { x: cx - 100, y: u.h / 2 + 84, w: 200, h: 20, label: '取消排队', onClick: () => { g.leaveServer(); } },
@@ -386,6 +395,7 @@ class EditWorldScreen extends MenuScreen {
       if (!isNaN(at.getTime())) when = `${at.getFullYear()}年${at.getMonth() + 1}月${at.getDate()}日 ${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
       const self = this;
       g.ui.open(new ConfirmScreen(g, '恢复存档', `用 ${when} 的备份（${total} 个区块）覆盖这个世界？现在的进度会丢失！`, '覆盖', async (yes) => {
+        if (self.restoring) return; // ignore a second tap or Esc during the commit
         if (!yes) { g.ui.open(self); return; }
         self.restoring = true;
         const keepId = self.world.id, keepName = self.name.trim() || self.world.name;
@@ -404,6 +414,14 @@ class EditWorldScreen extends MenuScreen {
     };
     openFilePicker(inp);
   }
+  async saveForExport() {
+    const g = this.game;
+    if (g.state !== 'play' || !g.worldMeta || g.worldMeta.id !== this.world.id)
+      return DB.putWorld(this.world);
+    // Never write the editor's older metadata over a freshly saved world.
+    g.worldMeta.name = this.world.name;
+    if (await g.saveWorld(true) === false) throw new Error('保存当前世界失败，已中止导出');
+  }
   async backup() {
     if (this.busy) return;
     const g = this.game;
@@ -414,12 +432,7 @@ class EditWorldScreen extends MenuScreen {
     const id = this.world.id;
     g.ui.message('正在打包存档…', '#AAAAAA');
     try {
-      // 先把还在内存里的修改（区块、玩家、实体）全部落盘，再导出：直接读数据库会漏掉刚挖/刚放的部分
-      if (g.state === 'play' && g.worldMeta && g.worldMeta.id === id) {
-        const ok = await g.saveWorld(true);
-        if (ok === false) throw new Error('保存当前世界失败，备份已中止');
-      }
-      await DB.putWorld(this.world);
+      await this.saveForExport();
       const r = await SaveShare.exportWorld(id, (a, b) => g.ui.message(`正在打包存档… ${Math.round((a / Math.max(1, b)) * 100)}%`, '#AAAAAA'));
       g.ui.message(`已导出 ${r.name}（${SaveShare.fmtSize(r.size)}，${r.chunks} 个区块），在浏览器下载里` + (r.copied ? '；备份内容（文件名 + base64）已复制到剪贴板' : '；若真机未出现下载文件，请重试或换浏览器'), '#55FF55');
     } catch (e) {
@@ -998,8 +1011,9 @@ function runCommand(g, text) {
         if (!d) return err('用法: /tpdim overworld|nether|end');
         if (d === g.dim) return err('你已经在这个维度了');
         if (d === 'end') { g.enterEndPortal(); break; }
-        if (d === 'nether' || g.dim === 'nether') { g.useNetherPortal(); break; }
-        g.leaveEnd();
+        if (d === 'nether' || g.dim === 'nether') { g.useNetherPortal(d); break; }
+        if (g.dim === 'sky') CloudSea.leave(g);
+        else g.leaveEnd();
         break;
       }
       case 'spawnpoint': p.spawn = [Math.floor(p.pos[0]), Math.floor(p.pos[1]), Math.floor(p.pos[2])]; p.bedSpawn = false; p.spawnDim = g.dim === 'overworld' ? null : g.dim; ui.message('已设置重生点', '#AAAAAA'); break;

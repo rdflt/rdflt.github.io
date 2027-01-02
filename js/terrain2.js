@@ -78,6 +78,7 @@ function mapVanillaState(str) {
   let key = BID[name] !== undefined ? name : STATE_ALIAS[name];
   // a burning furnace is a block of its own here (vanilla: furnace[lit=true]); a server's lit furnace stayed unlit
   if (key === 'furnace' && props.lit === 'true' && BID.lit_furnace !== undefined) key = 'lit_furnace';
+  if (name === 'end_gateway') return [BID.end_portal, 1];
   if (key === 'air' || name === 'air') return [0, 0];
   const id = BID[key];
   if (id === undefined) return null;

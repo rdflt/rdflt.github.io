@@ -14,18 +14,46 @@ const CloudSea = {
     }
     return false;
   },
-  enter(g,x,y,z){
+  enter(g,x,y,z,held){
     if(!self.cloudSeaEnabled || !Mods.has('cloudsea') || g.dim!=='overworld' ||
-       g.net || g.p2p || g.headless || g.state!=='play' || !this.frame(g.world,x,y,z)) return false;
-    g.worldMeta.cloudReturn=[...g.player.pos];
+       g.net || g.p2pGuest || g.p2pHost || g.headlessHost || g.state!=='play' || !this.frame(g.world,x,y,z)) return false;
+    const origin=g.player.pos.slice(), slot=g.player.inv.sel;
     g.changeDimension('sky',[4.5,91,.5],()=>{
-      const w=g.world;
-      if(!w.getBlock(4,90,0)) w.setBlock(4,90,0,BID.quartz_block);
-      for(let h=91;h<HEIGHT-1;h++) if(!w.getBlock(4,h,0)&&!w.getBlock(4,h+1,0)){
-        g.player.pos[1]=g.player.prev[1]=h; break;
+      const w=g.world, p=g.player, at=this.landing(p);
+      if(!at){
+        // Placement runs just before the loading frame switches back to play.
+        setTimeout(()=>{
+          if(g.world!==w || g.state!=='play') return;
+          g.ui.message('云海入口附近没有安全落点，正在返回主世界','#FFAA55');
+          g.changeDimension('overworld',origin);
+        },0);
+        return;
       }
+      p.pos=at; p.prev=at.slice();
+      g.worldMeta.cloudReturn=origin;
+      if(held && g.mode!=='creative' && p.inv.slots[slot]===held) p.inv.slots[slot]=makeStack('bucket');
     });
     return true;
+  },
+  landing(p){
+    const w=p.world;
+    // Prefer nearby floors to spawning on top of a tall player build.
+    for(const y of [91,92,90,93,89,94,88]) for(let r=0;r<=4;r++){
+      for(let x=4-r;x<=4+r;x++) for(let z=-r;z<=r;z++){
+        if(Math.max(Math.abs(x-4),Math.abs(z))!==r || (!x && !z)) continue;
+        if(w.getBlock(x,y,z) || w.getBlock(x,y+1,z)) continue;
+        const at=safeStandAt(p,x,y,z,true);
+        if(at) return at;
+      }
+    }
+    // A mined-out island needs support. Never overwrite existing blocks.
+    for(let y=91;y<HEIGHT-1;y++){
+      if(w.getBlock(4,y,0) || w.getBlock(4,y+1,0)) continue;
+      if(!w.getBlock(4,y-1,0)) w.setBlock(4,y-1,0,BID.quartz_block);
+      const at=safeStandAt(p,4,y,0,true);
+      if(at) return at;
+    }
+    return null;
   },
   guard(e){
     e.cloudGuard=e.persistent=true;
@@ -39,14 +67,49 @@ const CloudSea = {
     g.dropItem(...m.pos,sword);
     g.dropItem(...m.pos,makeStack('amethyst_shard',8));
   },
+  async leave(g){
+    const m=g.worldMeta, p=g.player;
+    const valid=v=>Array.isArray(v) && v.length>=3 && v.slice(0,3).every(Number.isFinite);
+    const origin=valid(m.cloudReturn)?m.cloudReturn:valid(m.worldSpawn)?m.worldSpawn:[.5,100,.5];
+    const ok=await g.changeDimension('overworld',origin,()=>{
+      // The old return point can now be inside a wall, or far above the ground.
+      const [x,y,z]=origin.map(Math.floor);
+      for(let r=0;r<=2;r++) for(let dx=-r;dx<=r;dx++) for(let dz=-r;dz<=r;dz++){
+        if(Math.max(Math.abs(dx),Math.abs(dz))!==r) continue;
+        for(const dy of [0,1,-1,2,-2]){
+          const at=safeStandAt(p,x+dx,y+dy,z+dz,true);
+          if(at){p.pos=at; p.prev=at.slice(); return;}
+        }
+      }
+      for(let h=HEIGHT-2;h>=(g.world.minY||0);h--){
+        const at=safeStandAt(p,x,h,z,true);
+        if(at){p.pos=at; p.prev=at.slice(); return;}
+      }
+    });
+    if(ok!==false || g.player!==p || g.dim!=='sky' || g.state!=='play') return;
+    // Do not reopen the loading screen every tick while standing on the pad.
+    p.cloudPadBlocked=true;
+    if(p.pos[1]>=30) return;
+    // A failed void rescue must not leave the player falling during a retry.
+    p.pos=[4.5,91,.5]; p.prev=p.pos.slice(); p.vel=[0,0,0]; p.fallDist=0;
+    g.onDimReady=()=>{
+      const at=this.landing(p);
+      if(at){p.pos=at; p.prev=at.slice();}
+      g.ui.message('返回主世界失败，已回到云海入口，请踩萤石重试','#FFAA55');
+    };
+    g.state='loading';
+    g.ui.open(new LoadingScreen(g,'正在回到云海入口…'));
+  },
   tick(g){
-    const [x,y,z]=g.player.pos;
-    if(y<30 || (Math.floor(x)===0 && Math.floor(z)===0 && y>=91 && y<91.3)){
-      g.changeDimension('overworld',g.worldMeta.cloudReturn || [.5,100,.5]);
+    const p=g.player, [x,y,z]=p.pos;
+    const pad=Math.floor(x)===0 && Math.floor(z)===0 && y>=91 && y<91.3 && g.world.getBlock(0,90,0)===BID.glowstone;
+    if(!pad) p.cloudPadBlocked=false;
+    if(y<30 || (pad && !p.cloudPadBlocked)){
+      this.leave(g);
       return;
     }
     if(g.tickCount%20 || !self.cloudSeaEnabled) return;
-    if(g.difficulty && Math.hypot(x-42,z)<12 && !g.entities.some(e=>e.cloudGuard&&!e.dead)
+    if(g.difficulty && g.world.isLoaded(42,0) && !g.world.getBlock(42,91,0) && !g.world.getBlock(42,92,0) && Math.hypot(x-42,z)<12 && !g.entities.some(e=>e.cloudGuard&&!e.dead)
        && !g.pendingMobs.some(e=>e.cloudGuard) && g.world.getBlock(42,90,0)===BID.amethyst_block){
       const e=createMob(g,'husk',42.5,91,.5);
       this.guard(e);

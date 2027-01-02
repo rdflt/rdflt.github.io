@@ -202,6 +202,16 @@ window.HeadlessRenderer = HeadlessRenderer;
     if (this.official) unlockOfficialRd(this.g || (window.game));
     return r;
   };
+  // A dropped link bypasses leave(). Restore the view distance on both paths.
+  const svLost = LocalGuest.prototype.lost;
+  LocalGuest.prototype.lost = function (why) {
+    if (this.official && this.g.p2pGuest === this) {
+      clearInterval(this._svPosTimer);
+      this._svPosTimer = 0;
+      unlockOfficialRd(this.g);
+    }
+    return svLost.call(this, why);
+  };
   // 退出页面 / 切到后台被系统杀掉：keepalive 请求把最后位置送出去
   try {
     window.addEventListener('pagehide', () => {
@@ -370,6 +380,7 @@ window.HeadlessRenderer = HeadlessRenderer;
   // ------------------------------------------------------------ 客户端钩子
   const gOnMsg = LocalGuest.prototype.onMsg;
   LocalGuest.prototype.onMsg = function (m) {
+    if (this.state === 'left') return;
     if (this.official && m && !(m instanceof Uint8Array)) {
       if (m.t === 'welcome') { try { this.send({ t: 'auth', acc: accId(), d: devId() }); } catch (e) { } }
       else if (m.t === 'adminok') {

@@ -883,9 +883,81 @@ class World {
   endTop(x, z) { const d = Math.hypot(x, z), R = 88 + this.nEnd.fbm2(x / 40, z / 40, 3) * 12; return Math.round(60 + this.nEnd.n2(x / 60 + 50, z / 60) * 3 - Math.pow(Math.min(1, d / R), 4) * 6); }
   // the exit portal's rim level: the top of its bedrock pillar - 3 (an End made before 2026-11-12 has it 2 higher)
   podiumY() { for (let y = this.endTop0 + 8; y > this.endTop0 - 2; y--) if (this.getBlock(0, y, 0) === 6) return y - 3; return this.endTop0 + (this.oldPodium ? 2 : 0); }
+  // One seeded group of towers per region. Keep the first city within
+  // sight of the east landing, and leave the central void completely clear.
+  endCity(rx,rz) {
+    if (rx===3 && rz===0) return {x:1064,z:8};
+    const r=RNG(hashStr('city:'+this.seed+':'+rx+':'+rz));
+    const x=rx*320+56+16*r.int(13), z=rz*320+56+16*r.int(13);
+    return Math.hypot(x,z)>=1100 ? {x,z} : null;
+  }
+  nearestEndCity(x,z) {
+    if(this.dim!=='end'||this.structures===false) return null;
+    let best=null, dist=Infinity;
+    const rx=Math.floor(x/320), rz=Math.floor(z/320);
+    for(let i=rx-5;i<=rx+5;i++) for(let j=rz-5;j<=rz+5;j++) {
+      const c=this.endCity(i,j); if(!c) continue;
+      const d=Math.hypot(c.x-x,c.z-z);
+      if(d<dist) {best=c;dist=d;}
+    }
+    return best;
+  }
+  buildEndCity(c) {
+    const b=new StructBuilder(), P=BID.purpur_block, column=BID.purpur_pillar||P;
+    const set=(x,y,z,id,m=0)=>b.set(c.x+x,y,c.z+z,id,m);
+    const fill=(x,y,z,X,Y,Z,id)=>b.fill(c.x+x,y,c.z+z,c.x+X,Y,c.z+Z,id);
+    // A stairwell wraps around the central column, with landings every eight blocks.
+    const tower=(x,z,floors)=>{
+      fill(x-4,48,z-4,x+4,61,z+4,173);
+      for(let n=0;n<floors;n++){
+        const y=62+n*8;
+        fill(x-5,y,z-5,x+5,y,z+5,P);
+        fill(x-1,y+1,z-1,x+1,y+7,z+1,column);
+        for(const dx of [-4,4]) for(const dz of [-4,4]){
+          fill(x+dx,y+1,z+dz,x+dx,y+7,z+dz,column);
+          set(x+dx,y+6,z+dz,BID.sea_lantern||27);
+        }
+        for(const d of [-4,4]) {
+          fill(x-3,y+4,z+d,x+3,y+6,z+d,173);
+          fill(x+d,y+4,z-3,x+d,y+6,z+3,173);
+        }
+        if(n) for(const [a,d] of [[-2,1],[-2,2],[-1,2],[0,2]]) set(x+a,y,z+d,0);
+        if(n+1<floors) {
+          let t=0;
+          for(let i=0;i<4;i++) for(let j=0;j<4;j++){
+            const dx=[-2+j,2,2-j,-2][i], dz=[-2,-2+j,2,2-j][i];
+            set(x+dx,y+1+(t++>>1),z+dz,P);
+          }
+        }
+      }
+      const roof=62+8*floors;
+      fill(x-5,roof,z-5,x+5,roof,z+5,P);
+      fill(x-3,roof+1,z-3,x+3,roof+1,z+3,173);
+      fill(x-2,roof+2,z-2,x+2,roof+2,z+2,P);
+      set(x,roof+3,z,BID.sea_lantern||27);
+    };
+    tower(0,0,4); tower(0,16,2);
+    for(let i=0;i<12;i++) fill(-6-i,46,-1,-6-i,61-i,1,173);
+    fill(-1,70,5,1,70,11,P);
+    for(const dx of [-2,2]) fill(dx,71,5,dx,71,11,173);
+    set(3,71,16,52,8);
+    // Moored ship, reachable from the third floor without wings.
+    fill(5,78,-1,13,78,1,173);
+    for(let z=-7;z<=7;z++){
+      const width=4-Math.floor(Math.abs(z)/2);
+      fill(18-width,78,z,18+width,78,z,P);
+      fill(19-width,77,z,17+width,77,z,173);
+      for(const sign of [-1,1]) if(z!==0) set(18+sign*width,79,z,column);
+    }
+    fill(18,79,1,18,89,1,column);
+    fill(15,85,1,21,88,1,BID.magenta_wool||P);
+    set(18,79,-3,52,8);
+    return b;
+  }
   generateEnd(cx, cz) {
     const ch = new Chunk(cx, cz).beginFlat(), B = ch.blocks;
     const x0 = cx * 16, z0 = cz * 16;
+    const city = this.endCity(Math.floor(cx/20),Math.floor(cz/20));
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
       const wx = x0 + x, wz = z0 + z, d = Math.hypot(wx, wz);
       ch.biome[z * 16 + x] = BI.END;
@@ -893,7 +965,8 @@ class World {
       if (d>=960) {
         const dx=wx-1032,dz=wz-8, radius=Math.hypot(dx,dz);
         const field=this.nEnd.fbm2(wx/78,wz/78,3)+Math.min(0,(d-1040)/90);
-        const mass=Math.max(1-radius/48,field-.1);
+        const support=city?1-Math.hypot(wx-city.x,wz-city.z-6)/43:0;
+        const mass=Math.max(1-radius/48,field-.1,support);
         if(mass>0) {
           const h=56+Math.round(this.nEnd.n2(wx/32,wz/32)*5);
           for(let i=0;i<3+mass*23;i++) B[((h-i)<<8)|(z<<4)|x]=172;
@@ -933,6 +1006,11 @@ class World {
       if (WT === undefined || dx < x0 || dx > x0 + 15 || dz < z0 || dz > z0 + 15) continue;
       const i = ((yb + 2) << 8) | ((dz - z0) << 4) | (dx - x0);
       B[i] = WT; ch.meta[i] = Math.max(0, BLOCKS[WT].states.findIndex(s => s.facing === f));
+    }
+    if(city && this.structures!==false && Math.abs(x0+8-city.x)<34 && Math.abs(z0+8-city.z)<34) {
+      const key='end:'+city.x+','+city.z;
+      if(!this.structCache.has(key)) this.structCache.set(key,this.buildEndCity(city));
+      this.structCache.get(key).apply(ch);
     }
     ch.recount();
     return ch;
@@ -1334,7 +1412,9 @@ class World {
     const due = [];
     for (const [k, v] of this.ticks) if (v.t <= this.time) { due.push(v); this.ticks.delete(k); if (due.length > 400) break; }
     for (const t of due) {
-      if (this.getBlock(t.x, t.y, t.z) === 171) {
+      if (this.getBlock(t.x,t.y,t.z)===BID.composter) {
+        Compost.ready(this,t.x,t.y,t.z);
+      } else if (this.getBlock(t.x, t.y, t.z) === 171) {
         if (!this.isLoaded(t.x, t.z) || !this.listener || !this.listener.fireTick) continue;
         this.listener.fireTick(t.x, t.y, t.z);
         if (this.getBlock(t.x, t.y, t.z) === 171) this.schedule(t.x, t.y, t.z, 30 + ((Math.random() * 10) | 0));
@@ -1446,7 +1526,8 @@ class World {
       if (m === 0) sources++;
       amount = Math.max(amount, m === 0 || (m & 8) ? 8 : 8 - (m & 7));
     }
-    if (water && sources >= 2) {
+    if (sources >= 2 && (water ? this.listener?.rule?.('water_source_conversion') !== false :
+        id === LAVA && this.listener?.rule?.('lava_source_conversion') === true)) {
       const below = this.getBlock(x, y - 1, z);
       if (BLOCKS[below].solid || (below === id && this.getMeta(x, y - 1, z) === 0)) return 0;
     }

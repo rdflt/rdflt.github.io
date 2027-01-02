@@ -603,6 +603,14 @@ const CMD_RUN = {
       });
       return;
     }
+    if (name==='end_city') {
+      const c=g.world?.nearestEndCity(pos[0],pos[2]);
+      if(!c) cmdFail('找不到结构 '+raw);
+      const d=dist(c.x,c.z);
+      g.lastLocate={name,x:c.x,y:63,z:c.z,d};
+      ctx.say('最近的末地城位于 ['+c.x+', 63, '+c.z+']（距离 '+d+' 格）');
+      return;
+    }
     if (/^stronghold/.test(name)) {
       if (g.dim && g.dim !== 'overworld') { cmdFail('找不到结构 ' + raw); return; }
       const s = g.nearestStronghold && g.nearestStronghold();
@@ -637,7 +645,8 @@ CMD_RUN.tpdim = CMD_RUN.dimension = function (ctx, a) {
   const g = this;
   if (d === g.dim) cmdFail('你已经在这个维度了');
   if (d === 'end') g.enterEndPortal();
-  else if (d === 'nether' || g.dim === 'nether') g.useNetherPortal();
+  else if (d === 'nether' || g.dim === 'nether') g.useNetherPortal(d);
+  else if (g.dim === 'sky') CloudSea.leave(g);
   else g.leaveEnd();
   return true;
 };

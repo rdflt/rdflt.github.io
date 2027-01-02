@@ -192,6 +192,13 @@ class ArmorStand extends Entity {
     if (this.gear[4]) { const st = this.gear[4]; att.right_arm = (am) => g.drawHeldItem(am, st, false, l, env, this, null); }
     if (this.gear[5]) { const st = this.gear[5]; att.left_arm = (am) => g.drawHeldItem(am, st, true, l, env, this, null); }
     r.drawEM(md, tex, m, l, env, { attach: att, cull: false });
+    const head=this.gear[3];
+    if (head && ITEMS[head.id] && !ITEMS[head.id].armor) {
+      const hm=M4.copy(m), size=this.small ? .5 : 1;
+      M4.scale(hm,size,size,size); M4.translate(hm,0,1.4375,0);
+      M4.scale(hm,.625,.625,.625); M4.translate(hm,-.5,0,-.5);
+      g.drawItemModel(head.id,hm,l,env,null,head);
+    }
     const fake = { layerKey: () => base + '#main', armorItems: [this.gear[3], this.gear[2], this.gear[1], this.gear[0]] };
     if (fake.armorItems.some(s => s)) drawVArmor(g, r, fake, md, m, l, env, null);
   }

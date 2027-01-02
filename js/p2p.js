@@ -31,7 +31,9 @@ function p2pPackChunk(rec) {
   return out;
 }
 function p2pUnpackChunk(u8) {
+  if (u8.byteLength < 12) return null;
   const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), nb = dv.getUint32(0), nm = dv.getUint32(4), nw = dv.getUint32(8);
+  if (!nb || !nm || 12 + nb * 2 + nm * 2 + nw * 4 !== u8.byteLength) return null;
   const copy = (o, n, T, sz) => { const a = new T(n); new Uint8Array(a.buffer).set(u8.subarray(o, o + n * sz)); return a; };
   const rec = { b: copy(12, nb, Uint16Array, 2), m: copy(12 + nb * 2, nm, Uint16Array, 2) };
   if (nw) rec.w = copy(12 + nb * 2 + nm * 2, nw, Uint32Array, 4);
@@ -417,6 +419,10 @@ class LocalHost {
       if (e instanceof GuestAvatar) { r[1] = 'player'; r.push({ name: e.name, look: e.look || null, held: e.heldId ?? null, heldx: p2pLooks(e.hand), off: (e.offhand && e.offhand.id) ?? null, offx: p2pLooks(e.offhand), armor: (e.armorItems || []).map((s) => s && s.id), armx: p2pArmx(e.armorItems || []), sneak: !!e.sneaking, swing: e.swingT > 0, pitch: e.netPitch || 0, swim: !!e.netSwim }); }
       else if (e instanceof ItemEntity) { if (!e.stack) continue; r[1] = 'item'; r.push({ id: e.stack.id, n: e.stack.count }); }
       else if (e instanceof ExperienceOrb) { r[1] = 'xp'; r.push({ v: e.value || e.v || 1 }); }
+      else if (e instanceof ArmorStand) {
+        r[1]='armor_stand';
+        r.push({small:!!e.small,arms:!!e.arms,gear:e.gear.map(s=>s?[s.id,p2pLooks(s)]:null)});
+      }
       else if (e instanceof Mob && e.type) {
         r[1] = e.type;
         r.push({ b: +(e.bodyYaw ?? e.yaw ?? 0).toFixed(2), h: +(e.headYaw || 0).toFixed(2), p: +(e.pitch || 0).toFixed(2), ls: +(e.limbSwing || 0).toFixed(2), la: +(e.limbAmt || 0).toFixed(2),
@@ -447,12 +453,26 @@ class LocalHost {
 // ================================== the guest ==================================
 class LocalGuest {
   constructor(g, code, name) { this.g = g; this.code = code; this.name = name; this.reqs = new Map(); this.nextReq = 1; this.mirrors = new Map(); this.picks = new Map(); this.beSnap = new Map(); this.outBlocks = []; this.state = 'connecting'; }
+  // A signaling acknowledgement does not mean the WebRTC channel is ready.
+  waitForHost() {
+    clearTimeout(this.joinTimer);
+    this.joinTimer = setTimeout(() => {
+      if (this.state === 'connecting') this.lost('连接超时，未收到房主的世界数据，请检查网络后重试');
+    }, 30000);
+  }
+  clearRequests() {
+    clearTimeout(this.joinTimer);
+    for (const finish of this.reqs.values()) finish(null);
+    this.pieces?.clear();
+  }
   join() {
     return new Promise((res, rej) => {
       this.res = res; this.rej = rej;
       const ws = this.ws = new WebSocket(p2pUrl());
+      this.waitForHost();
       ws.onopen = () => ws.send(JSON.stringify({ t: 'join', code: this.code, token: Account.token || undefined, name: this.name, d: (window.OpusPresence && OpusPresence.id) || undefined }));
       ws.onmessage = (e) => {
+        if (this.state === 'left') return;
         let m; try { m = JSON.parse(e.data); } catch (err) { return; }
         if (m.t === 'joined') {
           this.hostName = m.host;
@@ -461,32 +481,40 @@ class LocalGuest {
           });
           const pc = this.link.make((d) => ws.send(JSON.stringify({ t: 'signal', data: d })));
           pc.ondatachannel = (ev) => this.link.wire(ev.channel);
-          setTimeout(() => { if (this.state === 'connecting') this.lost('连接超时：房主的网络可能不通'); }, 30000);
+          this.waitForHost();
         } else if (m.t === 'signal') this.link && this.link.signal(m.data, (d) => ws.send(JSON.stringify({ t: 'signal', data: d }))).catch((err) => console.warn('p2p', err));
-        else if (m.t === 'error') { this.state = 'left'; rej(new Error(m.reason)); }
+        else if (m.t === 'error') { this.lost(m.reason || '没能进入房间'); }
         else if (m.t === 'closed') this.lost('房主关闭了房间');
       };
-      ws.onerror = () => { if (this.state === 'connecting') { this.state = 'left'; rej(new Error('游戏正在更新中…请稍后')); } };
+      ws.onerror = ws.onclose = () => { if (this.state === 'connecting') this.lost('房间连接已断开，请重试'); };
     });
   }
   lost(why) {
     if (this.state === 'left') return;
     const was = this.state; this.state = 'left';
+    this.clearRequests();
     try { this.link && this.link.close(); } catch (e) { } try { this.ws && this.ws.close(); } catch (e) { }
     const g = this.g;
-    if (was === 'connecting') { this.rej && this.rej(new Error(why)); return; }
+    if (was === 'connecting' || this.entering) {
+      if (g.p2pGuest === this) { g.p2pGuest = null; g.worldMeta = null; g.startTitle(); }
+      this.rej && this.rej(new Error(why)); return;
+    }
     if (g.p2pGuest === this) { g.p2pGuest = null; g.worldMeta = null; g.startTitle(); g.ui.open(new ConfirmScreen(g, '离开了本地房间', why, '返回标题画面', () => g.ui.open(new TitleScreen(g)))); presenceNow(); }
   }
   leave() {
     if (this.state === 'left') return;
+    if (this.state === 'connecting' || this.entering) return this.lost('已取消连接');
     this.sendState(true);
     this.state = 'left';
+    this.clearRequests();
     setTimeout(() => { try { this.link && this.link.close(); } catch (e) { } try { this.ws && this.ws.close(); } catch (e) { } }, 300);
     presenceNow();
   }
   send(o) { return this.link && this.link.send(o); }
   // the host's world, as a world of this game: its store id makes the chunk reads go to the host
   async onWelcome(m) {
+    if (this.state !== 'connecting') return;
+    clearTimeout(this.joinTimer);
     const g = this.g, id = 'p2p~' + this.code;
     this.meta = {
       id, name: m.name + '（本地房间）', seed: String(m.seed), gen: m.gen || 2, mode: m.mode, flat: !!m.flat, ...(m.flatClassic ? { flatClassic: true } : {}), structures: m.structures !== false, difficulty: m.difficulty, hardcore: m.hardcore, cheats: false,
@@ -496,28 +524,31 @@ class LocalGuest {
     this.keys = new Set(this.wkeys || []);
     for (const [k, be] of this.wbes || []) this.beSnap.set(k, beJson(be));
     g.p2pGuest = this; this.state = 'joined';
+    this.entering = true;
     await g.loadWorld(id);
+    if (this.state === 'left') return;
+    if (g.p2pGuest !== this || g.worldMeta !== this.meta) return this.lost('房间世界加载失败');
     // a first visit: next to the host
     if (!m.saved && m.near) { const p = g.player; p.pos = [m.near[0] + 1, m.near[1] + 0.5, m.near[2] + 1]; p.prev = [...p.pos]; p.spawn = m.spawn; }
     if (m.sponsor && m.sponsor.text) g.pendingPin = { text: String(m.sponsor.text).slice(0, 80), ms: clamp(+m.sponsor.seconds || 30, 0, 300) * 1000 };
     g.ui.message(`已进入 ${m.host} 的本地房间` + (m.players && m.players.length ? `（还有 ${m.players.join('、')}）` : ''), '#55FF55');
     presenceNow();
+    this.entering = false;
     this.res && this.res();
   }
   onMsg(m) {
+    if (this.state === 'left') return;
     const g = this.g;
     if (m instanceof Uint8Array) {
       const id = m.length >= 5 ? new DataView(m.buffer, m.byteOffset).getUint32(1) : -1, r = this.reqs.get(id);
-      if (m[0] === 1) { if (r) { this.reqs.delete(id); r(m.length > 5 ? p2pUnpackChunk(m.subarray(5)) : null); } }
+      if (m[0] === 1) { if (r) r(p2pUnpackChunk(m.subarray(5))); }
       // a chunk in pieces (p2pFrames): put together at the last one
       else if (m[0] === 2 && r && m.length > 6) {
         const ps = this.pieces || (this.pieces = new Map()), l = ps.get(id) || []; l.push(m.slice(6));
         if (!m[5]) { ps.set(id, l); return; }
-        ps.delete(id); this.reqs.delete(id);
         const all = new Uint8Array(l.reduce((s, b) => s + b.length, 0)); let o = 0; for (const b of l) { all.set(b, o); o += b.length; }
         // (its length as its header says, or nothing: a piece lost on the way gave a chunk of shifted blocks)
-        const dv = all.length >= 12 ? new DataView(all.buffer) : null;
-        r(dv && 12 + dv.getUint32(0) * 2 + dv.getUint32(4) * 2 + dv.getUint32(8) * 4 === all.length ? p2pUnpackChunk(all) : null);
+        r(p2pUnpackChunk(all));
       }
       return;
     }
@@ -593,7 +624,10 @@ class LocalGuest {
         else if (type === 'xp') { e = new ExperienceOrb(g, x, y, z, d.v || 1); e.tick = netItemTick; }
         else { try { e = createMob(g, type, x, y, z); } catch (err) { e = null; } if (!e) continue; }
         e.p2pMirror = true; e.p2pId = id; e.mirrorType = type; e.remote = true; e.alwaysTick = true; e.persistent = false;
-        if (type !== 'item' && type !== 'xp') e.tick = netEntityTick;
+        if (type==='armor_stand') {
+          e.tick=function(){ netItemTick.call(this); this.yaw=this.netYaw; };
+          e.interact=null;
+        } else if (type !== 'item' && type !== 'xp') e.tick = netEntityTick;
         e.netPos = [x, y, z]; e.lerpN = 0; e.netYaw = e.yaw = e.bodyYaw = e.prevBodyYaw = yaw;
         // hitting a mirror hits the host's mob
         if (type !== 'item' && type !== 'xp') e.hurt = (dmg, src) => {
@@ -611,6 +645,10 @@ class LocalGuest {
       }
       e.netPos = [x, y, z]; e.lerpN = 3; e.netYaw = yaw;
       if (type === 'player') { e.name = String(d.name || '?').slice(0, 32); e.look = p2pLook(d.look); e.heldId = p2pItem(d.held); e.hand = p2pStack(d.held, d.heldx); e.offhand = p2pStack(d.off, d.offx); e.armorItems = (Array.isArray(d.armor) ? d.armor : []).map((i, k) => p2pStack(i, Array.isArray(d.armx) ? d.armx[k] : null)); e.sneaking = d.sneak; if (d.swing && !(e.swingT > 0)) e.swingT = 6; e.netPitch = d.pitch; e.netHead = yaw; e.netSwim = d.swim; }
+      else if (type==='armor_stand' && Array.isArray(d?.gear)) {
+        e.small=!!d.small; e.arms=!!d.arms;
+        e.gear=Array.from({length:6},(_,i)=>d.gear[i]?p2pStack(d.gear[i][0],d.gear[i][1]):null);
+      }
       else if (d && type !== 'item' && type !== 'xp') {
         e.netHead = yaw + (d.h || 0); e.netPitch = d.p; e.limbSwing = d.ls; e.limbAmt = d.la; e.prevLimb = d.ls;
         if (d.baby) e.baby = true; e.sheared = !!d.sh; e.woolColor = d.wc; if (d.sz !== undefined) e.size = d.sz; if (d.fuse !== undefined) e.fuse = d.fuse;
@@ -659,9 +697,17 @@ class LocalGuest {
   requestChunk(cx, cz) {
     return new Promise((res) => {
       const id = this.nextReq++;
-      this.reqs.set(id, res);
-      if (!this.send({ t: 'chunk', id, cx, cz })) { this.reqs.delete(id); res(null); }
-      setTimeout(() => { if (this.reqs.has(id)) { this.reqs.delete(id); if (this.pieces) this.pieces.delete(id); res(null); } }, 20000); // (with the pieces that came)
+      if (this.state === 'left') return res(null);
+      const finish = rec => {
+        clearTimeout(timer);
+        this.reqs.delete(id);
+        this.pieces?.delete(id);
+        res(rec);
+      };
+      const timer = setTimeout(() => finish(null), 20000);
+      this.reqs.set(id, finish);
+      try { if (!this.send({ t: 'chunk', id, cx, cz })) finish(null); }
+      catch (e) { finish(null); }
     });
   }
 }
@@ -671,11 +717,17 @@ class LocalGuest {
   // the guest's world lives in the host: its store reads go there, nothing of it is saved here
   const isP2P = (id) => typeof id === 'string' && id.startsWith('p2p~');
   const gw = DB.getWorld.bind(DB), pw = DB.putWorld.bind(DB), pc = DB.putChunks.bind(DB), gc = DB.getChunk.bind(DB), ck = DB.chunkKeys.bind(DB);
-  DB.getWorld = (id) => (isP2P(id) ? Promise.resolve(game.p2pGuest && game.p2pGuest.meta) : gw(id));
-  DB.putWorld = (w) => (isP2P(w && w.id) ? Promise.resolve() : pw(w));
+  // A read from a previous room may finish after joining a different one.
+  const guestFor = id => game.p2pGuest?.meta?.id === id ? game.p2pGuest : null;
+  DB.getWorld = id => isP2P(id) ? Promise.resolve(guestFor(id)?.meta) : gw(id);
+  DB.putWorld = (w, ...args) => (isP2P(w && w.id) ? Promise.resolve() : pw(w, ...args));
   DB.putChunks = (id, list) => (isP2P(id) ? Promise.resolve() : pc(id, list));
-  DB.chunkKeys = (id) => { if (!isP2P(id)) return ck(id); const G = game.p2pGuest, out = new Set(); if (G && !id.includes('~nether') && !/~end$/.test(id.replace(/^p2p~/, ''))) for (const k of G.keys) out.add(k); return Promise.resolve(out); };
-  DB.getChunk = (id, cx, cz) => (isP2P(id) ? (game.p2pGuest ? game.p2pGuest.requestChunk(cx, cz) : Promise.resolve(undefined)) : gc(id, cx, cz));
+  DB.chunkKeys = id => isP2P(id) ? Promise.resolve(new Set(guestFor(id)?.keys)) : ck(id);
+  DB.getChunk = (id, cx, cz) => {
+    if (!isP2P(id)) return gc(id, cx, cz);
+    const guest = guestFor(id);
+    return guest ? guest.requestChunk(cx, cz) : Promise.resolve(undefined);
+  };
   // block changes: the host's go to the guests; the guest's to the host (unless they came from there)
   const sb = World.prototype.setBlock, sm = World.prototype.setMeta, swl = World.prototype.setWaterlogged;
   const relay = (w, x, y, z) => {

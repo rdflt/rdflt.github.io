@@ -47,27 +47,51 @@ const SaveShare = (() => {
   }
 
   // 备份文件在写进数据库之前先整体校验：坏文件、截断文件不会先建一个“看起来有、其实空”的世界。
-  function validatePack(pack) {
+  function validatePack(pack) { return inspectPack(pack).total; }
+  function inspectPack(pack) {
     if (!pack || !okMagic(pack.magic) || !pack.meta || typeof pack.meta !== 'object') throw new Error('存档文件已损坏');
     const chunks = pack.chunks;
     if (!chunks || typeof chunks !== 'object') throw new Error('存档里没有区块数据');
-    let total = 0;
+    // Some older backups have no generation flag. The encoded chunk height
+    // distinguishes the original 256 layers from the newer 384-layer format.
+    let total = 0, gen = Number(pack.meta.gen || 0);
+    if (![0, 1, 2].includes(gen)) throw new Error('无法识别的存档地形版本');
     for (const [dim] of DIMS) {
       const list = chunks[dim];
       if (list == null) continue;
       if (!Array.isArray(list)) throw new Error('存档的 ' + dim + ' 区块列表已损坏');
+      const seen = new Set();
       for (const c of list) {
         if (!c || typeof c !== 'object') throw new Error('存档里有损坏的区块记录');
-        const x = c.x | 0, z = c.z | 0;
+        const { x, z } = c;
+        if (!Number.isInteger(x) || !Number.isInteger(z)) throw new Error('区块坐标缺失或无效');
+        const key = x + ',' + z;
+        if (seen.has(key)) throw new Error(dim + ' 区块坐标重复: ' + key);
+        seen.add(key);
         if (x < -32768 || x > 32767 || z < -32768 || z > 32767) throw new Error('区块坐标超出范围: ' + c.x + ',' + c.z);
         if (typeof c.b !== 'string' || !c.b || typeof c.m !== 'string') throw new Error('区块 ' + x + ',' + z + ' 缺少方块数据');
         if (c.w != null && typeof c.w !== 'string') throw new Error('区块 ' + x + ',' + z + ' 的水位数据已损坏');
         // 真正解码一次，长度/字符坏在这里就报，而不是写到一半才炸
-        fromB64(c.b); fromB64(c.m); if (c.w) fromB64(c.w, 'w');
+        // Valid base64 can still contain a truncated sequence of (value, count)
+        // pairs. The decoder silently fills missing cells with air.
+        for (const field of [c.b, c.m]) {
+          const runs = fromB64(field);
+          let n = 0;
+          for (let i = 1; i < runs.length; i += 2) {
+            if (!runs[i]) throw new Error('区块 ' + x + ',' + z + ' 含无效重复次数');
+            n += runs[i];
+          }
+          if (!gen && (n === 65536 || n === 98304)) gen = n === 65536 ? 1 : 2;
+          if (runs.length % 2 || n !== (gen === 2 ? 98304 : 65536))
+            throw new Error(dim + ' 区块 ' + x + ',' + z + ' 数据长度异常，请检查备份');
+        }
+        if (c.w) for (const cell of fromB64(c.w, 'w')) {
+          if (cell >= (gen === 2 ? 98304 : 65536)) throw new Error('区块 ' + key + ' 水位坐标超出范围');
+        }
         total++;
       }
     }
-    return total;
+    return { total, gen };
   }
 
   // ---- gzip（浏览器支持就压，不支持就存明文；标志位记着）----
@@ -102,7 +126,8 @@ const SaveShare = (() => {
         const cx = keyX(k), cz = keyZ(k);
         let rec;
         try { rec = await DB.getChunk(sid, cx, cz); } catch (e) { throw new Error('读取区块 ' + cx + ',' + cz + ' 失败: ' + (e && e.message || e)); }
-        if (!rec || !rec.b) continue;
+        if (!rec || !rec.b || !rec.b.length || !rec.m || !rec.m.length)
+          throw new Error(dim + ' 区块 ' + cx + ',' + cz + ' 数据不完整，已中止备份');
         const c = { x: cx, z: cz, b: toB64(rec.b), m: toB64(rec.m) };
         if (rec.w && rec.w.length) c.w = toB64(rec.w);
         list.push(c);
@@ -186,7 +211,12 @@ const SaveShare = (() => {
   }
   async function readFile(file) { return readBytes(new Uint8Array(await file.arrayBuffer())); }
 
-  // 把存档里的区块写进某个世界 id 的存储里（导入和覆盖恢复共用）
+  function decodedRecord(c) {
+    const rec = { b: fromB64(c.b), m: fromB64(c.m) };
+    if (c.w) rec.w = fromB64(c.w, 'w');
+    return rec;
+  }
+  // A fresh import can write in batches because no existing world is at risk.
   async function writeChunks(pack, id, onStep) {
     let total = 0, done = 0;
     for (const [dim, suffix] of DIMS) {
@@ -196,9 +226,7 @@ const SaveShare = (() => {
       for (let i = 0; i < list.length; i += 48) {
         const batch = [];
         for (const c of list.slice(i, i + 48)) {
-          const rec = { b: fromB64(c.b), m: fromB64(c.m) };
-          if (c.w) rec.w = fromB64(c.w, 'w');
-          batch.push([c.x | 0, c.z | 0, rec]);
+          batch.push([c.x, c.z, decodedRecord(c)]);
         }
         await DB.putChunks(sid, batch);
         done += batch.length;
@@ -211,12 +239,12 @@ const SaveShare = (() => {
 
   // ---- 导入：写成一个新的世界（新 id，绝不覆盖现有存档）----
   async function importPack(pack, onStep) {
-    const total = validatePack(pack);
+    const { total, gen } = inspectPack(pack);
     if (!total) throw new Error('这个备份里没有区块数据，无法导入');
     const base = pack.meta;
     const id = 'w' + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36).padStart(2, '0');
     const meta = { ...base, id, created: Date.now(), lastPlayed: Date.now() };
-    if (!meta.gen) meta.gen = meta.flat ? 1 : 2;
+    meta.gen = gen;
     // 列表中已有同名世界时加个后缀，免得两个世界分不清
     try {
       const list = await DB.listWorlds();
@@ -241,14 +269,18 @@ const SaveShare = (() => {
 
   // ---- 覆盖恢复：用存档内容替换已存在的世界（保留它原来的 id 和名字）----
   async function restoreWorld(pack, id, name, onStep) {
-    const total = validatePack(pack);
+    const { total, gen } = inspectPack(pack);
     if (!total) throw new Error('这个备份里没有区块数据，无法恢复');
     const meta = { ...pack.meta, id, name, lastPlayed: Date.now() };
-    if (!meta.gen) meta.gen = meta.flat ? 1 : 2;
-    await DB.deleteWorld(id);          // 先清掉旧世界记录和三个维度里的旧区块
-    await DB.putWorld(meta);
-    const chunks = await writeChunks(pack, id, onStep);
-    return { meta, chunks };
+    meta.gen = gen;
+    await DB.replaceWorld(meta, DIMS.map(([, suffix]) => id + suffix), function* () {
+      let done = 0;
+      for (const [dim, suffix] of DIMS) for (const c of pack.chunks[dim] || []) {
+        yield [id + suffix + ':' + c.x + ':' + c.z, decodedRecord(c)];
+        if (++done % 48 === 0 && onStep) onStep(done, total);
+      }
+    });
+    return { meta, chunks: total };
   }
 
   return { exportWorld, buildFile, readBytes, readFile, importPack, restoreWorld, packWorld, validatePack, fmtSize };

@@ -462,6 +462,9 @@ function defDataBlock(d) {
   return b;
 }
 for (const d of (self.BLOCK_DATA || [])) defDataBlock(d);
+// The generated multipart list only has levels 1..8. Metadata 0 is
+// the empty state of placed composters, including existing worlds.
+if (BID.composter !== undefined) BLOCKS[BID.composter].states = Array.from({length:9},(_,level)=>({level:String(level)}));
 // redstone dust's power (0-15) is part of its vanilla state, but its 81 connection states already fill the meta:
 // power 1-15 are blocks of their own (ids 4081-4095, the same model and connections, vanilla's colour for the
 // level), so the power is saved with the world. WIRE_ID[p] is the block for power p; BLOCKS[id].wirePower its power.
